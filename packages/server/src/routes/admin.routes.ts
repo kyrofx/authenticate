@@ -1,0 +1,959 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import {
+  listUsers,
+  getUserById,
+  toPublicUser,
+  disableUser,
+  enableUser,
+  deleteUser,
+  updateUserAdmin,
+  createUser,
+} from '../services/user.service.js';
+import {
+  listClients,
+  getClientById,
+  toPublicClient,
+  createClient,
+  updateClient,
+  rotateClientSecret,
+  deleteClient,
+} from '../services/client.service.js';
+import { listAuditLogs } from '../services/audit.service.js';
+import {
+  getLoginStats,
+  getLoginsByTime,
+  getLoginsByCountry,
+  getLoginsByDevice,
+  getLoginsByBrowser,
+  getRecentLogins,
+} from '../services/analytics.service.js';
+import {
+  createInvite,
+  getInviteById,
+  listInvites,
+  toPublicInvite,
+  disableInvite,
+  deleteInvite,
+} from '../services/invite.service.js';
+import {
+  createApiKey,
+  getApiKeyById,
+  listApiKeys,
+  toPublicApiKey,
+  disableApiKey,
+  deleteApiKey,
+} from '../services/apikey.service.js';
+import {
+  updateUserProfile,
+  getAllRoles,
+  assignRoleToUser,
+  removeRoleFromUser,
+} from '../services/user.service.js';
+import { createAuditLog } from '../services/audit.service.js';
+import { authMiddleware, adminMiddleware } from '../middleware/auth.middleware.js';
+import { getClientIp, getUserAgent } from '../utils/request.js';
+
+const router = Router();
+
+router.use(authMiddleware);
+router.use(adminMiddleware);
+
+const paginationSchema = z.object({
+  limit: z.coerce.number().min(1).max(100).optional().default(20),
+  offset: z.coerce.number().min(0).optional().default(0),
+  search: z.string().optional(),
+});
+
+const createUserSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8).max(128),
+  isAdmin: z.boolean().optional().default(false),
+  emailVerified: z.boolean().optional().default(true),
+});
+
+const updateUserSchema = z.object({
+  isAdmin: z.boolean().optional(),
+  isDisabled: z.boolean().optional(),
+});
+
+const createClientSchema = z.object({
+  name: z.string().min(1).max(255),
+  description: z.string().optional(),
+  logoUri: z.string().url().optional(),
+  redirectUris: z.array(z.string().url()).min(1),
+  postLogoutRedirectUris: z.array(z.string().url()).optional(),
+  grantTypes: z.array(z.string()).optional(),
+  scope: z.string().optional(),
+  requirePkce: z.boolean().optional(),
+  isFirstParty: z.boolean().optional(),
+});
+
+const updateClientSchema = z.object({
+  name: z.string().min(1).max(255).optional(),
+  description: z.string().optional(),
+  logoUri: z.string().url().optional(),
+  redirectUris: z.array(z.string().url()).optional(),
+  postLogoutRedirectUris: z.array(z.string().url()).optional(),
+  scope: z.string().optional(),
+  requirePkce: z.boolean().optional(),
+  isFirstParty: z.boolean().optional(),
+  isDisabled: z.boolean().optional(),
+});
+
+const analyticsQuerySchema = z.object({
+  startDate: z.coerce.number().optional(),
+  endDate: z.coerce.number().optional(),
+  clientId: z.string().optional(),
+  interval: z.enum(['hour', 'day']).optional().default('day'),
+  limit: z.coerce.number().min(1).max(100).optional().default(10),
+});
+
+router.get('/users', (req: Request, res: Response) => {
+  try {
+    const query = paginationSchema.parse(req.query);
+    const { users, total } = listUsers({
+      limit: query.limit,
+      offset: query.offset,
+      search: query.search,
+    });
+
+    res.json({
+      users: users.map(toPublicUser),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('List users error:', error);
+    res.status(500).json({ error: 'Failed to list users' });
+  }
+});
+
+router.get('/users/:id', (req: Request, res: Response) => {
+  const user = getUserById(req.params.id as string);
+
+  if (!user) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  res.json(toPublicUser(user));
+});
+
+router.post('/users', async (req: Request, res: Response) => {
+  try {
+    const data = createUserSchema.parse(req.body);
+
+    const user = await createUser(data.email, data.password, {
+      isAdmin: data.isAdmin,
+      emailVerified: data.emailVerified,
+    });
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.user_create',
+      resourceType: 'user',
+      resourceId: user.id,
+      details: { email: data.email, isAdmin: data.isAdmin },
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.status(201).json(toPublicUser(user));
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    if (error instanceof Error && error.message === 'EMAIL_EXISTS') {
+      res.status(409).json({ error: 'Email already registered' });
+      return;
+    }
+
+    console.error('Create user error:', error);
+    res.status(500).json({ error: 'Failed to create user' });
+  }
+});
+
+router.patch('/users/:id', (req: Request, res: Response) => {
+  try {
+    const data = updateUserSchema.parse(req.body);
+    const user = getUserById(req.params.id as string);
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    if (user.id === req.user!.id && data.isAdmin === false) {
+      res.status(400).json({ error: 'Cannot remove your own admin status' });
+      return;
+    }
+
+    if (data.isAdmin !== undefined) {
+      updateUserAdmin(user.id, data.isAdmin);
+    }
+
+    if (data.isDisabled !== undefined) {
+      if (data.isDisabled) {
+        disableUser(user.id);
+      } else {
+        enableUser(user.id);
+      }
+    }
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.user_update',
+      resourceType: 'user',
+      resourceId: user.id,
+      details: data,
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    const updatedUser = getUserById(user.id)!;
+    res.json(toPublicUser(updatedUser));
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Update user error:', error);
+    res.status(500).json({ error: 'Failed to update user' });
+  }
+});
+
+router.delete('/users/:id', (req: Request, res: Response) => {
+  const user = getUserById(req.params.id as string);
+
+  if (!user) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  if (user.id === req.user!.id) {
+    res.status(400).json({ error: 'Cannot delete yourself' });
+    return;
+  }
+
+  deleteUser(user.id);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.user_delete',
+    resourceType: 'user',
+    resourceId: user.id,
+    details: { email: user.email },
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+router.get('/clients', (req: Request, res: Response) => {
+  try {
+    const query = paginationSchema.parse(req.query);
+    const { clients, total } = listClients({
+      limit: query.limit,
+      offset: query.offset,
+      search: query.search,
+      includeDisabled: true,
+    });
+
+    res.json({
+      clients: clients.map(toPublicClient),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('List clients error:', error);
+    res.status(500).json({ error: 'Failed to list clients' });
+  }
+});
+
+router.get('/clients/:id', (req: Request, res: Response) => {
+  const client = getClientById(req.params.id as string);
+
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  res.json({
+    ...toPublicClient(client),
+    clientSecret: client.client_secret ? '••••••••' : null,
+  });
+});
+
+router.post('/clients', (req: Request, res: Response) => {
+  try {
+    const data = createClientSchema.parse(req.body);
+
+    const { client, clientSecret } = createClient({
+      ...data,
+      createdBy: req.user!.id,
+    });
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.client_create',
+      resourceType: 'oauth_client',
+      resourceId: client.id,
+      details: { name: data.name },
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.status(201).json({
+      ...toPublicClient(client),
+      clientSecret,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Create client error:', error);
+    res.status(500).json({ error: 'Failed to create client' });
+  }
+});
+
+router.patch('/clients/:id', (req: Request, res: Response) => {
+  try {
+    const data = updateClientSchema.parse(req.body);
+    const client = getClientById(req.params.id as string);
+
+    if (!client) {
+      res.status(404).json({ error: 'Client not found' });
+      return;
+    }
+
+    const updated = updateClient(client.id, data);
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.client_update',
+      resourceType: 'oauth_client',
+      resourceId: client.id,
+      details: data,
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json(toPublicClient(updated!));
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Update client error:', error);
+    res.status(500).json({ error: 'Failed to update client' });
+  }
+});
+
+router.post('/clients/:id/rotate-secret', (req: Request, res: Response) => {
+  const client = getClientById(req.params.id as string);
+
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  const result = rotateClientSecret(client.id);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.client_secret_rotate',
+    resourceType: 'oauth_client',
+    resourceId: client.id,
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.json({
+    ...toPublicClient(result!.client),
+    clientSecret: result!.clientSecret,
+  });
+});
+
+router.delete('/clients/:id', (req: Request, res: Response) => {
+  const client = getClientById(req.params.id as string);
+
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  deleteClient(client.id);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.client_delete',
+    resourceType: 'oauth_client',
+    resourceId: client.id,
+    details: { name: client.name },
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+router.get('/audit-logs', (req: Request, res: Response) => {
+  try {
+    const query = z
+      .object({
+        ...paginationSchema.shape,
+        userId: z.string().optional(),
+        action: z.string().optional(),
+        resourceType: z.string().optional(),
+        startDate: z.coerce.number().optional(),
+        endDate: z.coerce.number().optional(),
+      })
+      .parse(req.query);
+
+    const { logs, total } = listAuditLogs({
+      limit: query.limit,
+      offset: query.offset,
+      userId: query.userId,
+      action: query.action,
+      resourceType: query.resourceType,
+      startDate: query.startDate,
+      endDate: query.endDate,
+    });
+
+    res.json({
+      logs: logs.map((log) => ({
+        ...log,
+        details: log.details ? JSON.parse(log.details) : null,
+      })),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('List audit logs error:', error);
+    res.status(500).json({ error: 'Failed to list audit logs' });
+  }
+});
+
+router.get('/analytics/overview', (req: Request, res: Response) => {
+  try {
+    const query = analyticsQuerySchema.parse(req.query);
+    const now = Math.floor(Date.now() / 1000);
+    const startDate = query.startDate || now - 30 * 24 * 60 * 60;
+    const endDate = query.endDate || now;
+
+    const stats = getLoginStats({ startDate, endDate, clientId: query.clientId });
+
+    res.json(stats);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Analytics overview error:', error);
+    res.status(500).json({ error: 'Failed to get analytics' });
+  }
+});
+
+router.get('/analytics/logins-over-time', (req: Request, res: Response) => {
+  try {
+    const query = analyticsQuerySchema.parse(req.query);
+    const now = Math.floor(Date.now() / 1000);
+    const startDate = query.startDate || now - 30 * 24 * 60 * 60;
+    const endDate = query.endDate || now;
+
+    const data = getLoginsByTime({ startDate, endDate, interval: query.interval });
+
+    res.json(data);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Logins over time error:', error);
+    res.status(500).json({ error: 'Failed to get login data' });
+  }
+});
+
+router.get('/analytics/logins-by-country', (req: Request, res: Response) => {
+  try {
+    const query = analyticsQuerySchema.parse(req.query);
+    const data = getLoginsByCountry({
+      startDate: query.startDate,
+      endDate: query.endDate,
+      limit: query.limit,
+    });
+
+    res.json(data);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Logins by country error:', error);
+    res.status(500).json({ error: 'Failed to get country data' });
+  }
+});
+
+router.get('/analytics/logins-by-device', (req: Request, res: Response) => {
+  try {
+    const query = analyticsQuerySchema.parse(req.query);
+    const data = getLoginsByDevice({
+      startDate: query.startDate,
+      endDate: query.endDate,
+    });
+
+    res.json(data);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Logins by device error:', error);
+    res.status(500).json({ error: 'Failed to get device data' });
+  }
+});
+
+router.get('/analytics/logins-by-browser', (req: Request, res: Response) => {
+  try {
+    const query = analyticsQuerySchema.parse(req.query);
+    const data = getLoginsByBrowser({
+      startDate: query.startDate,
+      endDate: query.endDate,
+      limit: query.limit,
+    });
+
+    res.json(data);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Logins by browser error:', error);
+    res.status(500).json({ error: 'Failed to get browser data' });
+  }
+});
+
+router.get('/analytics/recent-logins', (req: Request, res: Response) => {
+  try {
+    const query = z
+      .object({
+        limit: z.coerce.number().min(1).max(100).optional().default(20),
+        userId: z.string().optional(),
+      })
+      .parse(req.query);
+
+    const data = getRecentLogins({
+      limit: query.limit,
+      userId: query.userId,
+    });
+
+    res.json(data);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Recent logins error:', error);
+    res.status(500).json({ error: 'Failed to get recent logins' });
+  }
+});
+
+// ==================== User Profile Routes ====================
+
+const updateProfileSchema = z.object({
+  username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+  display_name: z.string().max(100).optional(),
+  first_name: z.string().max(50).optional(),
+  last_name: z.string().max(50).optional(),
+  avatar_url: z.string().url().optional(),
+  bio: z.string().max(500).optional(),
+  phone: z.string().max(20).optional(),
+  locale: z.string().max(10).optional(),
+  timezone: z.string().max(50).optional(),
+  metadata: z.record(z.unknown()).optional(),
+});
+
+router.patch('/users/:id/profile', (req: Request, res: Response) => {
+  try {
+    const data = updateProfileSchema.parse(req.body);
+    const user = getUserById(req.params.id as string);
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    const updated = updateUserProfile(user.id, data);
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.user_profile_update',
+      resourceType: 'user',
+      resourceId: user.id,
+      details: data,
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json(toPublicUser(updated!));
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    if (error instanceof Error && error.message === 'USERNAME_EXISTS') {
+      res.status(409).json({ error: 'Username already taken' });
+      return;
+    }
+
+    console.error('Update user profile error:', error);
+    res.status(500).json({ error: 'Failed to update user profile' });
+  }
+});
+
+// ==================== Roles Routes ====================
+
+router.get('/roles', (_req: Request, res: Response) => {
+  const roles = getAllRoles();
+  res.json({ roles });
+});
+
+router.post('/users/:id/roles', (req: Request, res: Response) => {
+  try {
+    const { roleId } = z.object({ roleId: z.string() }).parse(req.body);
+    const user = getUserById(req.params.id as string);
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    assignRoleToUser(user.id, roleId, req.user!.id);
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.user_role_assign',
+      resourceType: 'user',
+      resourceId: user.id,
+      details: { roleId },
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ message: 'Role assigned' });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Assign role error:', error);
+    res.status(500).json({ error: 'Failed to assign role' });
+  }
+});
+
+router.delete('/users/:id/roles/:roleId', (req: Request, res: Response) => {
+  const user = getUserById(req.params.id as string);
+
+  if (!user) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  removeRoleFromUser(user.id, req.params.roleId as string);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.user_role_remove',
+    resourceType: 'user',
+    resourceId: user.id,
+    details: { roleId: req.params.roleId },
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+// ==================== Invite Routes ====================
+
+const createInviteSchema = z.object({
+  email: z.string().email().optional(),
+  roleIds: z.array(z.string()).optional(),
+  maxUses: z.number().min(1).max(1000).optional(),
+  expiresInDays: z.number().min(1).max(365).optional(),
+});
+
+router.get('/invites', (req: Request, res: Response) => {
+  try {
+    const query = paginationSchema.parse(req.query);
+    const { invites, total } = listInvites({
+      limit: query.limit,
+      offset: query.offset,
+      includeDisabled: true,
+    });
+
+    res.json({
+      invites: invites.map(toPublicInvite),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('List invites error:', error);
+    res.status(500).json({ error: 'Failed to list invites' });
+  }
+});
+
+router.post('/invites', (req: Request, res: Response) => {
+  try {
+    const data = createInviteSchema.parse(req.body);
+
+    const { invite, code } = createInvite({
+      ...data,
+      createdBy: req.user!.id,
+    });
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.invite_create',
+      resourceType: 'invite',
+      resourceId: invite.id,
+      details: { email: data.email, maxUses: data.maxUses },
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.status(201).json({
+      ...toPublicInvite(invite),
+      code,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Create invite error:', error);
+    res.status(500).json({ error: 'Failed to create invite' });
+  }
+});
+
+router.get('/invites/:id', (req: Request, res: Response) => {
+  const invite = getInviteById(req.params.id as string);
+
+  if (!invite) {
+    res.status(404).json({ error: 'Invite not found' });
+    return;
+  }
+
+  res.json(toPublicInvite(invite));
+});
+
+router.delete('/invites/:id', (req: Request, res: Response) => {
+  const invite = getInviteById(req.params.id as string);
+
+  if (!invite) {
+    res.status(404).json({ error: 'Invite not found' });
+    return;
+  }
+
+  deleteInvite(invite.id);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.invite_delete',
+    resourceType: 'invite',
+    resourceId: invite.id,
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+router.post('/invites/:id/disable', (req: Request, res: Response) => {
+  const invite = getInviteById(req.params.id as string);
+
+  if (!invite) {
+    res.status(404).json({ error: 'Invite not found' });
+    return;
+  }
+
+  disableInvite(invite.id);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.invite_disable',
+    resourceType: 'invite',
+    resourceId: invite.id,
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.json({ message: 'Invite disabled' });
+});
+
+// ==================== API Key Routes ====================
+
+const createApiKeySchema = z.object({
+  name: z.string().min(1).max(100),
+  clientId: z.string().optional(),
+  scopes: z.array(z.string()).optional(),
+  expiresInDays: z.number().min(1).max(365).optional(),
+});
+
+router.get('/api-keys', (req: Request, res: Response) => {
+  try {
+    const query = paginationSchema.parse(req.query);
+    const { apiKeys, total } = listApiKeys({
+      limit: query.limit,
+      offset: query.offset,
+      includeDisabled: true,
+    });
+
+    res.json({
+      apiKeys: apiKeys.map(toPublicApiKey),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('List API keys error:', error);
+    res.status(500).json({ error: 'Failed to list API keys' });
+  }
+});
+
+router.post('/api-keys', (req: Request, res: Response) => {
+  try {
+    const data = createApiKeySchema.parse(req.body);
+
+    const { apiKey, key } = createApiKey({
+      ...data,
+      createdBy: req.user!.id,
+    });
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.apikey_create',
+      resourceType: 'api_key',
+      resourceId: apiKey.id,
+      details: { name: data.name, scopes: data.scopes },
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.status(201).json({
+      ...toPublicApiKey(apiKey),
+      key, // Only returned once!
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Create API key error:', error);
+    res.status(500).json({ error: 'Failed to create API key' });
+  }
+});
+
+router.get('/api-keys/:id', (req: Request, res: Response) => {
+  const apiKey = getApiKeyById(req.params.id as string);
+
+  if (!apiKey) {
+    res.status(404).json({ error: 'API key not found' });
+    return;
+  }
+
+  res.json(toPublicApiKey(apiKey));
+});
+
+router.delete('/api-keys/:id', (req: Request, res: Response) => {
+  const apiKey = getApiKeyById(req.params.id as string);
+
+  if (!apiKey) {
+    res.status(404).json({ error: 'API key not found' });
+    return;
+  }
+
+  deleteApiKey(apiKey.id);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.apikey_delete',
+    resourceType: 'api_key',
+    resourceId: apiKey.id,
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+router.post('/api-keys/:id/disable', (req: Request, res: Response) => {
+  const apiKey = getApiKeyById(req.params.id as string);
+
+  if (!apiKey) {
+    res.status(404).json({ error: 'API key not found' });
+    return;
+  }
+
+  disableApiKey(apiKey.id);
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.apikey_disable',
+    resourceType: 'api_key',
+    resourceId: apiKey.id,
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.json({ message: 'API key disabled' });
+});
+
+export default router;

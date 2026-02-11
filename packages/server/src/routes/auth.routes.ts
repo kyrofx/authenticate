@@ -1,0 +1,695 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import {
+  createUser,
+  getUserByEmail,
+  getUserByVerificationToken,
+  verifyEmail,
+  verifyPassword,
+  updatePassword,
+  recordFailedLogin,
+  recordSuccessfulLogin,
+  isUserLocked,
+  getLockoutRemaining,
+  regenerateEmailVerification,
+  updateUserProfile,
+} from '../services/user.service.js';
+import {
+  getInviteByCode,
+  isInviteValid,
+  useInvite,
+} from '../services/invite.service.js';
+import {
+  generateTotpSecret,
+  generateQrCode,
+  verifyTotp,
+  enableTotp,
+  disableTotp,
+  generateRecoveryCodes,
+  verifyRecoveryCode,
+  regenerateRecoveryCodes,
+} from '../services/totp.service.js';
+import {
+  createSession,
+  invalidateSessionByToken,
+  invalidateAllUserSessions,
+  getUserSessions,
+} from '../services/session.service.js';
+import {
+  createPasswordResetToken,
+  validatePasswordResetToken,
+  markTokenUsed,
+} from '../services/password-reset.service.js';
+import { createAuditLog } from '../services/audit.service.js';
+import { recordLoginEvent } from '../services/analytics.service.js';
+import {
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+  sendLockoutNotificationEmail,
+} from '../services/email.service.js';
+import {
+  authMiddleware,
+  setSessionCookie,
+  clearSessionCookie,
+} from '../middleware/auth.middleware.js';
+import { authRateLimit, strictRateLimit } from '../middleware/rate-limit.middleware.js';
+import { getClientIp, getUserAgent } from '../utils/request.js';
+import { config } from '../config.js';
+
+const router = Router();
+
+const registerSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8).max(128),
+  inviteCode: z.string().optional(),
+  username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+  displayName: z.string().max(100).optional(),
+  firstName: z.string().max(50).optional(),
+  lastName: z.string().max(50).optional(),
+});
+
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string(),
+  totpCode: z.string().optional(),
+});
+
+const passwordResetRequestSchema = z.object({
+  email: z.string().email(),
+});
+
+const passwordResetSchema = z.object({
+  token: z.string(),
+  password: z.string().min(8).max(128),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string(),
+  newPassword: z.string().min(8).max(128),
+});
+
+const totpSetupSchema = z.object({
+  code: z.string().length(6),
+});
+
+const totpVerifySchema = z.object({
+  code: z.string(),
+});
+
+// Validate an invite code
+router.get('/invite/:code', (req: Request, res: Response) => {
+  const invite = getInviteByCode(req.params.code as string);
+
+  if (!invite) {
+    res.status(404).json({ error: 'Invite not found' });
+    return;
+  }
+
+  const validity = isInviteValid(invite);
+  if (!validity.valid) {
+    res.status(400).json({ error: validity.reason });
+    return;
+  }
+
+  res.json({
+    valid: true,
+    email: invite.email,
+    expiresAt: invite.expires_at,
+  });
+});
+
+router.post('/register', authRateLimit, async (req: Request, res: Response) => {
+  try {
+    const data = registerSchema.parse(req.body);
+    const ipAddress = getClientIp(req);
+    const userAgent = getUserAgent(req);
+
+    // Validate invite code if provided
+    let invite = null;
+    if (data.inviteCode) {
+      invite = getInviteByCode(data.inviteCode);
+      if (!invite) {
+        res.status(400).json({ error: 'Invalid invite code' });
+        return;
+      }
+
+      const validity = isInviteValid(invite);
+      if (!validity.valid) {
+        res.status(400).json({ error: validity.reason });
+        return;
+      }
+
+      // If invite is email-locked, verify it matches
+      if (invite.email && invite.email.toLowerCase() !== data.email.toLowerCase()) {
+        res.status(400).json({ error: 'This invite is for a different email address' });
+        return;
+      }
+    }
+
+    const user = await createUser(data.email, data.password);
+
+    // Update profile fields if provided
+    if (data.username || data.displayName || data.firstName || data.lastName) {
+      updateUserProfile(user.id, {
+        username: data.username,
+        display_name: data.displayName,
+        first_name: data.firstName,
+        last_name: data.lastName,
+      });
+    }
+
+    // Use invite if provided
+    if (invite) {
+      useInvite(invite.id, user.id);
+    }
+
+    await sendVerificationEmail(
+      user.email,
+      user.email_verification_token!
+    );
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.register',
+      details: invite ? { inviteId: invite.id } : undefined,
+      ipAddress: ipAddress || undefined,
+      userAgent: userAgent || undefined,
+    });
+
+    res.status(201).json({
+      message: 'Registration successful. Please check your email to verify your account.',
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    if (error instanceof Error && error.message === 'EMAIL_EXISTS') {
+      res.status(409).json({ error: 'Email already registered' });
+      return;
+    }
+
+    if (error instanceof Error && error.message === 'USERNAME_EXISTS') {
+      res.status(409).json({ error: 'Username already taken' });
+      return;
+    }
+
+    console.error('Registration error:', error);
+    res.status(500).json({ error: 'Registration failed' });
+  }
+});
+
+router.get('/verify-email', async (req: Request, res: Response) => {
+  try {
+    const token = req.query.token as string;
+    if (!token) {
+      res.status(400).json({ error: 'Token required' });
+      return;
+    }
+
+    const user = getUserByVerificationToken(token);
+    if (!user) {
+      res.status(400).json({ error: 'Invalid or expired token' });
+      return;
+    }
+
+    verifyEmail(user.id);
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.email_verify',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ message: 'Email verified successfully' });
+  } catch (error) {
+    console.error('Email verification error:', error);
+    res.status(500).json({ error: 'Verification failed' });
+  }
+});
+
+router.post('/resend-verification', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+
+    if (user.email_verified) {
+      res.status(400).json({ error: 'Email already verified' });
+      return;
+    }
+
+    const token = regenerateEmailVerification(user.id);
+    await sendVerificationEmail(user.email, token);
+
+    res.json({ message: 'Verification email sent' });
+  } catch (error) {
+    console.error('Resend verification error:', error);
+    res.status(500).json({ error: 'Failed to send verification email' });
+  }
+});
+
+router.post('/login', authRateLimit, async (req: Request, res: Response) => {
+  try {
+    const data = loginSchema.parse(req.body);
+    const ipAddress = getClientIp(req);
+    const userAgent = getUserAgent(req);
+
+    const user = getUserByEmail(data.email);
+    if (!user) {
+      recordLoginEvent({
+        success: false,
+        failureReason: 'user_not_found',
+        ipAddress: ipAddress || undefined,
+        userAgent: userAgent || undefined,
+      });
+      res.status(401).json({ error: 'Invalid credentials' });
+      return;
+    }
+
+    if (user.is_disabled) {
+      recordLoginEvent({
+        userId: user.id,
+        success: false,
+        failureReason: 'account_disabled',
+        ipAddress: ipAddress || undefined,
+        userAgent: userAgent || undefined,
+      });
+      res.status(401).json({ error: 'Account disabled' });
+      return;
+    }
+
+    if (isUserLocked(user)) {
+      const remaining = getLockoutRemaining(user);
+      recordLoginEvent({
+        userId: user.id,
+        success: false,
+        failureReason: 'account_locked',
+        ipAddress: ipAddress || undefined,
+        userAgent: userAgent || undefined,
+      });
+      res.status(423).json({
+        error: 'Account locked',
+        lockoutRemaining: remaining,
+      });
+      return;
+    }
+
+    const passwordValid = await verifyPassword(user, data.password);
+    if (!passwordValid) {
+      const lockout = recordFailedLogin(user);
+
+      recordLoginEvent({
+        userId: user.id,
+        success: false,
+        failureReason: 'invalid_password',
+        ipAddress: ipAddress || undefined,
+        userAgent: userAgent || undefined,
+      });
+
+      createAuditLog({
+        userId: user.id,
+        action: 'user.login_failed',
+        details: { reason: 'invalid_password' },
+        ipAddress: ipAddress || undefined,
+        userAgent: userAgent || undefined,
+      });
+
+      if (lockout.isLocked && lockout.lockoutDuration) {
+        await sendLockoutNotificationEmail(user.email, lockout.lockoutDuration);
+
+        createAuditLog({
+          userId: user.id,
+          action: 'user.lockout',
+          details: { duration: lockout.lockoutDuration },
+          ipAddress: ipAddress || undefined,
+          userAgent: userAgent || undefined,
+        });
+      }
+
+      res.status(401).json({ error: 'Invalid credentials' });
+      return;
+    }
+
+    if (user.totp_enabled && user.totp_secret) {
+      if (!data.totpCode) {
+        res.status(200).json({ requiresTwoFactor: true });
+        return;
+      }
+
+      const totpValid = verifyTotp(user.totp_secret, data.totpCode);
+      const recoveryValid = !totpValid && verifyRecoveryCode(user, data.totpCode);
+
+      if (!totpValid && !recoveryValid) {
+        recordLoginEvent({
+          userId: user.id,
+          success: false,
+          failureReason: 'invalid_totp',
+          ipAddress: ipAddress || undefined,
+          userAgent: userAgent || undefined,
+        });
+        res.status(401).json({ error: 'Invalid two-factor code' });
+        return;
+      }
+    }
+
+    const { token } = createSession(user.id, {
+      ipAddress: ipAddress || undefined,
+      userAgent: userAgent || undefined,
+      maxAge: config.ADMIN_SESSION_MAX_AGE / 1000,
+    });
+
+    recordSuccessfulLogin(user.id, ipAddress);
+
+    recordLoginEvent({
+      userId: user.id,
+      success: true,
+      ipAddress: ipAddress || undefined,
+      userAgent: userAgent || undefined,
+    });
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.login',
+      ipAddress: ipAddress || undefined,
+      userAgent: userAgent || undefined,
+    });
+
+    setSessionCookie(res, token, config.ADMIN_SESSION_MAX_AGE);
+
+    res.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        emailVerified: Boolean(user.email_verified),
+        totpEnabled: Boolean(user.totp_enabled),
+        isAdmin: Boolean(user.is_admin),
+      },
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Login failed' });
+  }
+});
+
+router.post('/logout', authMiddleware, (req: Request, res: Response) => {
+  try {
+    const token = req.cookies?.admin_session;
+    if (token) {
+      invalidateSessionByToken(token);
+    }
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'user.logout',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    clearSessionCookie(res);
+    res.json({ message: 'Logged out successfully' });
+  } catch (error) {
+    console.error('Logout error:', error);
+    res.status(500).json({ error: 'Logout failed' });
+  }
+});
+
+router.post('/password-reset/request', strictRateLimit, async (req: Request, res: Response) => {
+  try {
+    const data = passwordResetRequestSchema.parse(req.body);
+
+    const user = getUserByEmail(data.email);
+    if (user && !user.is_disabled) {
+      const token = createPasswordResetToken(user.id);
+      await sendPasswordResetEmail(user.email, token);
+
+      createAuditLog({
+        userId: user.id,
+        action: 'user.password_reset_request',
+        ipAddress: getClientIp(req) || undefined,
+        userAgent: getUserAgent(req) || undefined,
+      });
+    }
+
+    res.json({
+      message: 'If an account exists with this email, a password reset link has been sent.',
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Password reset request error:', error);
+    res.status(500).json({ error: 'Password reset request failed' });
+  }
+});
+
+router.post('/password-reset', strictRateLimit, async (req: Request, res: Response) => {
+  try {
+    const data = passwordResetSchema.parse(req.body);
+
+    const result = validatePasswordResetToken(data.token);
+    if (!result) {
+      res.status(400).json({ error: 'Invalid or expired token' });
+      return;
+    }
+
+    await updatePassword(result.user.id, data.password);
+    markTokenUsed(result.resetToken.id);
+    invalidateAllUserSessions(result.user.id);
+
+    createAuditLog({
+      userId: result.user.id,
+      action: 'user.password_reset_complete',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ message: 'Password reset successfully' });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Password reset error:', error);
+    res.status(500).json({ error: 'Password reset failed' });
+  }
+});
+
+router.post('/password/change', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const data = changePasswordSchema.parse(req.body);
+    const user = req.user!;
+
+    const passwordValid = await verifyPassword(user, data.currentPassword);
+    if (!passwordValid) {
+      res.status(401).json({ error: 'Current password is incorrect' });
+      return;
+    }
+
+    await updatePassword(user.id, data.newPassword);
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.password_change',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ message: 'Password changed successfully' });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Password change error:', error);
+    res.status(500).json({ error: 'Password change failed' });
+  }
+});
+
+router.get('/me', authMiddleware, (req: Request, res: Response) => {
+  const user = req.user!;
+
+  res.json({
+    id: user.id,
+    email: user.email,
+    emailVerified: Boolean(user.email_verified),
+    totpEnabled: Boolean(user.totp_enabled),
+    isAdmin: Boolean(user.is_admin),
+    createdAt: user.created_at,
+    lastLoginAt: user.last_login_at,
+  });
+});
+
+router.get('/sessions', authMiddleware, (req: Request, res: Response) => {
+  const sessions = getUserSessions(req.user!.id);
+
+  res.json(
+    sessions.map((s) => ({
+      id: s.id,
+      ipAddress: s.ip_address,
+      userAgent: s.user_agent,
+      createdAt: s.created_at,
+      lastUsedAt: s.last_used_at,
+      expiresAt: s.expires_at,
+      isCurrent: s.id === req.session!.id,
+    }))
+  );
+});
+
+router.delete('/sessions/:id', authMiddleware, (req: Request, res: Response) => {
+  const { id } = req.params;
+
+  const sessions = getUserSessions(req.user!.id);
+  const session = sessions.find((s) => s.id === id);
+
+  if (!session) {
+    res.status(404).json({ error: 'Session not found' });
+    return;
+  }
+
+  const { invalidateSession } = require('../services/session.service.js');
+  invalidateSession(id);
+
+  res.json({ message: 'Session revoked' });
+});
+
+router.post('/totp/setup', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+
+    if (user.totp_enabled) {
+      res.status(400).json({ error: 'TOTP already enabled' });
+      return;
+    }
+
+    const { secret, uri } = generateTotpSecret(user);
+    const qrCode = await generateQrCode(uri);
+
+    res.json({ secret, qrCode });
+  } catch (error) {
+    console.error('TOTP setup error:', error);
+    res.status(500).json({ error: 'TOTP setup failed' });
+  }
+});
+
+router.post('/totp/enable', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const data = totpSetupSchema.parse(req.body);
+    const user = req.user!;
+
+    if (user.totp_enabled) {
+      res.status(400).json({ error: 'TOTP already enabled' });
+      return;
+    }
+
+    const secret = req.body.secret as string;
+    if (!secret) {
+      res.status(400).json({ error: 'Secret required' });
+      return;
+    }
+
+    const valid = verifyTotp(secret, data.code);
+    if (!valid) {
+      res.status(400).json({ error: 'Invalid TOTP code' });
+      return;
+    }
+
+    const recoveryCodes = generateRecoveryCodes();
+    enableTotp(user.id, secret, recoveryCodes);
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.totp_enable',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ recoveryCodes });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('TOTP enable error:', error);
+    res.status(500).json({ error: 'TOTP enable failed' });
+  }
+});
+
+router.post('/totp/disable', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const data = totpVerifySchema.parse(req.body);
+    const user = req.user!;
+
+    if (!user.totp_enabled || !user.totp_secret) {
+      res.status(400).json({ error: 'TOTP not enabled' });
+      return;
+    }
+
+    const valid = verifyTotp(user.totp_secret, data.code);
+    if (!valid) {
+      res.status(400).json({ error: 'Invalid TOTP code' });
+      return;
+    }
+
+    disableTotp(user.id);
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.totp_disable',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ message: 'TOTP disabled successfully' });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('TOTP disable error:', error);
+    res.status(500).json({ error: 'TOTP disable failed' });
+  }
+});
+
+router.post('/totp/recovery-codes/regenerate', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const data = totpVerifySchema.parse(req.body);
+    const user = req.user!;
+
+    if (!user.totp_enabled || !user.totp_secret) {
+      res.status(400).json({ error: 'TOTP not enabled' });
+      return;
+    }
+
+    const valid = verifyTotp(user.totp_secret, data.code);
+    if (!valid) {
+      res.status(400).json({ error: 'Invalid TOTP code' });
+      return;
+    }
+
+    const recoveryCodes = regenerateRecoveryCodes(user.id);
+
+    res.json({ recoveryCodes });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    console.error('Recovery codes regeneration error:', error);
+    res.status(500).json({ error: 'Recovery codes regeneration failed' });
+  }
+});
+
+export default router;

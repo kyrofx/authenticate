@@ -1,0 +1,20 @@
+{
+  "name": "oauth-test-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "tsx setup.ts",
+    "start": "tsx server.ts"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/cookie-parser": "^1.4.7",
+    "@types/node": "^22.7.5",
+    "tsx": "^4.19.1"
+  }
+}

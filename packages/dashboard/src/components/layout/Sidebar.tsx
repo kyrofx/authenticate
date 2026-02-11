@@ -1,0 +1,109 @@
+import { NavLink } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  Users,
+  AppWindow,
+  BarChart3,
+  ScrollText,
+  Settings,
+  LogOut,
+  Mail,
+  Key,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth.store';
+
+const navItems = [
+  { to: '/', icon: LayoutDashboard, label: 'Overview' },
+  { to: '/users', icon: Users, label: 'Users' },
+  { to: '/clients', icon: AppWindow, label: 'Clients' },
+  { to: '/invites', icon: Mail, label: 'Invites' },
+  { to: '/api-keys', icon: Key, label: 'API Keys' },
+  { to: '/analytics', icon: BarChart3, label: 'Analytics' },
+  { to: '/audit-logs', icon: ScrollText, label: 'Audit Logs' },
+];
+
+const bottomNavItems = [
+  { to: '/settings', icon: Settings, label: 'Settings' },
+];
+
+export function Sidebar() {
+  const { logout, user } = useAuthStore();
+
+  return (
+    <aside className="w-64 h-screen bg-bg-surface border-r border-border flex flex-col">
+      <div className="p-6">
+        <h1 className="text-xl font-serif">Auth</h1>
+      </div>
+
+      <nav className="flex-1 px-3">
+        <ul className="space-y-1">
+          {navItems.map((item) => (
+            <li key={item.to}>
+              <NavLink
+                to={item.to}
+                className={({ isActive }) =>
+                  cn(
+                    'flex items-center gap-3 px-3 py-2 rounded-sm text-sm transition-colors',
+                    isActive
+                      ? 'bg-accent-muted text-accent'
+                      : 'text-fg-muted hover:bg-bg-subtle hover:text-fg'
+                  )
+                }
+              >
+                <item.icon className="h-4 w-4" />
+                {item.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="px-3 pb-3">
+        <ul className="space-y-1">
+          {bottomNavItems.map((item) => (
+            <li key={item.to}>
+              <NavLink
+                to={item.to}
+                className={({ isActive }) =>
+                  cn(
+                    'flex items-center gap-3 px-3 py-2 rounded-sm text-sm transition-colors',
+                    isActive
+                      ? 'bg-accent-muted text-accent'
+                      : 'text-fg-muted hover:bg-bg-subtle hover:text-fg'
+                  )
+                }
+              >
+                <item.icon className="h-4 w-4" />
+                {item.label}
+              </NavLink>
+            </li>
+          ))}
+          <li>
+            <button
+              onClick={() => logout()}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-sm text-sm text-fg-muted hover:bg-bg-subtle hover:text-fg transition-colors"
+            >
+              <LogOut className="h-4 w-4" />
+              Sign out
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div className="p-4 border-t border-border">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-sm bg-accent-muted flex items-center justify-center text-accent text-sm font-medium">
+            {user?.email?.[0]?.toUpperCase() || '?'}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm truncate">{user?.email}</p>
+            <p className="text-xs text-fg-subtle">
+              {user?.isAdmin ? 'Administrator' : 'User'}
+            </p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}

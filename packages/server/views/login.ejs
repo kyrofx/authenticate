@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&family=JetBrains+Mono&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #0a0a0a;
+      --bg-surface: #111111;
+      --bg-subtle: #1f1f1f;
+      --fg-default: #fafafa;
+      --fg-muted: #a1a1a1;
+      --fg-subtle: #6b6b6b;
+      --border-default: #262626;
+      --border-focus: #f97316;
+      --accent: #f97316;
+      --accent-hover: #ea580c;
+      --accent-muted: rgba(249, 115, 22, 0.125);
+      --accent-fg: #0a0a0a;
+      --error: #ef4444;
+      --error-muted: rgba(239, 68, 68, 0.125);
+      --radius-sm: 2px;
+      --radius-md: 4px;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--fg-default);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      line-height: 1.5;
+    }
+
+    .container { width: 100%; max-width: 400px; }
+
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 32px;
+    }
+
+    .logo {
+      width: 48px;
+      height: 48px;
+      border-radius: var(--radius-sm);
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: 24px;
+      font-weight: 400;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: var(--fg-muted);
+      font-size: 14px;
+      margin-bottom: 24px;
+    }
+
+    .form-group { margin-bottom: 16px; }
+
+    label {
+      display: block;
+      font-size: 14px;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+    }
+
+    input[type="email"],
+    input[type="password"],
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      background-color: var(--bg-base);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      color: var(--fg-default);
+      font-size: 14px;
+      font-family: inherit;
+      transition: border-color 150ms;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px var(--accent-muted);
+    }
+
+    input::placeholder { color: var(--fg-subtle); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 500;
+      font-family: inherit;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 150ms;
+      text-decoration: none;
+    }
+
+    .btn-primary {
+      width: 100%;
+      background-color: var(--accent);
+      color: var(--accent-fg);
+      border: none;
+    }
+
+    .btn-primary:hover { background-color: var(--accent-hover); }
+
+    .error-message {
+      background-color: var(--error-muted);
+      border: 1px solid var(--error);
+      color: var(--error);
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+
+    .footer-text {
+      text-align: center;
+      font-size: 12px;
+      color: var(--fg-subtle);
+      margin-top: 24px;
+    }
+
+    .footer-text a { color: var(--fg-subtle); }
+    .footer-text a:hover { color: var(--fg-muted); }
+
+    .totp-input {
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.5em;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <% if (clientLogo) { %>
+        <img src="<%= clientLogo %>" alt="<%= clientName %>" class="logo">
+      <% } %>
+      <h1>Sign in</h1>
+      <p class="subtitle">to continue to <%= clientName %></p>
+
+      <% if (error) { %>
+        <div class="error-message"><%= error %></div>
+      <% } %>
+
+      <form method="post" action="/interaction/<%= uid %>/login">
+        <div class="form-group">
+          <label for="email">Email</label>
+          <input
+            type="email"
+            id="email"
+            name="email"
+            value="<%= email || '' %>"
+            placeholder="you@example.com"
+            required
+            autocomplete="email"
+            <%= requiresTwoFactor ? '' : 'autofocus' %>
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input
+            type="password"
+            id="password"
+            name="password"
+            placeholder="Enter your password"
+            required
+            autocomplete="current-password"
+          >
+        </div>
+
+        <% if (requiresTwoFactor) { %>
+          <div class="form-group">
+            <label for="totpCode">Two-factor code</label>
+            <input
+              type="text"
+              id="totpCode"
+              name="totpCode"
+              placeholder="000000"
+              class="totp-input"
+              maxlength="20"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              autofocus
+            >
+          </div>
+        <% } %>
+
+        <button type="submit" class="btn btn-primary">
+          Sign in
+        </button>
+      </form>
+
+      <div class="footer-text">
+        <a href="/interaction/<%= uid %>/abort">Cancel</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,66 @@
+# Build stage for dashboard
+FROM node:20-alpine AS dashboard-builder
+
+WORKDIR /app
+
+COPY package.json package-lock.json* ./
+COPY packages/dashboard/package.json ./packages/dashboard/
+
+RUN npm ci --workspace=packages/dashboard
+
+COPY packages/dashboard ./packages/dashboard
+
+RUN npm run build --workspace=packages/dashboard
+
+
+# Build stage for server
+FROM node:20-alpine AS server-builder
+
+WORKDIR /app
+
+COPY package.json package-lock.json* ./
+COPY packages/server/package.json ./packages/server/
+
+RUN npm ci --workspace=packages/server
+
+COPY packages/server ./packages/server
+
+RUN npm run build --workspace=packages/server
+
+
+# Production stage
+FROM node:20-alpine AS production
+
+WORKDIR /app
+
+RUN apk add --no-cache dumb-init
+
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001
+
+COPY package.json package-lock.json* ./
+COPY packages/server/package.json ./packages/server/
+
+ENV NODE_ENV=production
+
+RUN npm ci --workspace=packages/server --omit=dev
+
+COPY --from=server-builder /app/packages/server/dist ./packages/server/dist
+COPY --from=server-builder /app/packages/server/views ./packages/server/views
+COPY --from=dashboard-builder /app/packages/dashboard/dist ./packages/dashboard/dist
+
+RUN mkdir -p /app/data/keys && \
+    chown -R nodejs:nodejs /app/data
+
+USER nodejs
+
+EXPOSE 3000
+
+ENV PORT=3000
+ENV HOST=0.0.0.0
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/health || exit 1
+
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["sh", "-c", "node packages/server/dist/db/seed.js; node packages/server/dist/index.js"]
