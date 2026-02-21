@@ -22,7 +22,25 @@ export function initDb(dbPath: string): Database.Database {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  db = new Database(resolvedPath);
+  try {
+    db = new Database(resolvedPath);
+  } catch (error) {
+    let dirMode = 'unknown';
+    let dirWritable = 'unknown';
+    try {
+      const stat = fs.statSync(dir);
+      dirMode = (stat.mode & 0o777).toString(8);
+      fs.accessSync(dir, fs.constants.W_OK);
+      dirWritable = 'yes';
+    } catch {
+      dirWritable = 'no';
+    }
+
+    console.error(
+      `Failed opening SQLite DB at "${resolvedPath}" (dir="${dir}", mode=${dirMode}, writable=${dirWritable}).`
+    );
+    throw error;
+  }
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
