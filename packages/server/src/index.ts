@@ -21,6 +21,7 @@ import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
 import { createInteractionRoutes } from './routes/interaction.routes.js';
 import { getInviteByCode, isInviteValid } from './services/invite.service.js';
+import { getCorsOriginsSetting, isOriginAllowed } from './services/app-settings.service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -68,7 +69,25 @@ async function main() {
 
   app.use(
     cors({
-      origin: config.CORS_ORIGINS,
+      origin: (origin, callback) => {
+        try {
+          // Non-browser clients may omit Origin (server-to-server, curl, health probes).
+          if (!origin) {
+            callback(null, true);
+            return;
+          }
+
+          const { corsOrigins } = getCorsOriginsSetting();
+          if (isOriginAllowed(origin, corsOrigins)) {
+            callback(null, true);
+            return;
+          }
+
+          callback(new Error('Origin not allowed by CORS'));
+        } catch (error) {
+          callback(error as Error);
+        }
+      },
       credentials: true,
     })
   );

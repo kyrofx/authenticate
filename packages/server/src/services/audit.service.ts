@@ -26,6 +26,7 @@ export type AuditAction =
   | 'admin.client_update'
   | 'admin.client_authorize_user'
   | 'admin.client_revoke_user'
+  | 'admin.settings_update_cors'
   | 'admin.client_delete'
   | 'admin.client_secret_rotate'
   | 'admin.invite_create'

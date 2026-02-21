@@ -24,6 +24,10 @@ import {
   listAuthorizedUsersForClient,
   revokeUserAuthorizationForClient,
 } from '../services/client-authorization.service.js';
+import {
+  getCorsOriginsSetting,
+  setCorsOriginsSetting,
+} from '../services/app-settings.service.js';
 import { listAuditLogs } from '../services/audit.service.js';
 import {
   getLoginStats,
@@ -480,6 +484,32 @@ router.delete('/clients/:id/authorizations/:userId', (req: Request, res: Respons
     resourceType: 'oauth_client',
     resourceId: client.id,
     details: { targetUserId: req.params.userId },
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+router.get('/settings/cors-origins', (_req: Request, res: Response) => {
+  const setting = getCorsOriginsSetting();
+  res.json(setting);
+});
+
+router.put('/settings/cors-origins', (req: Request, res: Response) => {
+  const parsed = z.object({ corsOrigins: z.array(z.string()).min(1) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid input', details: parsed.error.errors });
+    return;
+  }
+
+  setCorsOriginsSetting(parsed.data.corsOrigins);
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.settings_update_cors',
+    resourceType: 'settings',
+    resourceId: 'cors-origins',
+    details: { corsOrigins: parsed.data.corsOrigins },
     ipAddress: getClientIp(req) || undefined,
     userAgent: getUserAgent(req) || undefined,
   });

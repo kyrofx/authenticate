@@ -304,6 +304,19 @@ export const api = {
         ),
     },
 
+    settings: {
+      getCorsOrigins: () =>
+        request<{ corsOrigins: string[]; source: 'db' | 'env' }>(
+          '/admin/settings/cors-origins'
+        ),
+
+      updateCorsOrigins: (corsOrigins: string[]) =>
+        request<void>('/admin/settings/cors-origins', {
+          method: 'PUT',
+          body: JSON.stringify({ corsOrigins }),
+        }),
+    },
+
     invites: {
       list: (params?: { limit?: number; offset?: number }) =>
         request<import('../types').PaginatedResponse<import('../types').Invite>>(

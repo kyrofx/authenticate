@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Shield, Key, Monitor, Trash2 } from 'lucide-react';
 import {
@@ -30,10 +30,36 @@ export function SettingsPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [corsOriginsText, setCorsOriginsText] = useState('');
 
   const { data: sessions } = useQuery({
     queryKey: ['sessions'],
     queryFn: () => api.auth.sessions(),
+  });
+
+  const { data: corsSettings } = useQuery({
+    queryKey: ['admin-cors-settings'],
+    queryFn: () => api.admin.settings.getCorsOrigins(),
+    enabled: Boolean(user?.isAdmin),
+  });
+
+  useEffect(() => {
+    if (corsSettings) {
+      setCorsOriginsText(corsSettings.corsOrigins.join('\n'));
+    }
+  }, [corsSettings]);
+
+  const updateCorsMutation = useMutation({
+    mutationFn: () =>
+      api.admin.settings.updateCorsOrigins(
+        corsOriginsText
+          .split('\n')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-cors-settings'] });
+    },
   });
 
   const changePasswordMutation = useMutation({
@@ -212,6 +238,41 @@ export function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        {user?.isAdmin && (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-bg-subtle rounded-sm">
+                  <Monitor className="h-5 w-5 text-fg-muted" />
+                </div>
+                <div>
+                  <CardTitle className="text-base">CORS Origins</CardTitle>
+                  <CardDescription>
+                    Allowed origins for cross-origin browser requests.
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <textarea
+                className="w-full min-h-32 bg-bg-base border border-border-default rounded px-3 py-2 text-sm"
+                value={corsOriginsText}
+                onChange={(e) => setCorsOriginsText(e.target.value)}
+                placeholder={'https://app.kyro.dog\n*.kyro.dog\n*.kyro.boo'}
+              />
+              <p className="text-xs text-fg-muted">
+                One origin per line. Wildcards like <code>*.kyro.dog</code> and{' '}
+                <code>*.kyro.boo</code> are supported.
+              </p>
+              <div className="flex justify-end">
+                <Button onClick={() => updateCorsMutation.mutate()} isLoading={updateCorsMutation.isPending}>
+                  Save CORS Origins
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       <Modal

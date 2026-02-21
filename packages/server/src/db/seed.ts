@@ -28,10 +28,10 @@ async function seed() {
     (!process.env.ADMIN_PASSWORD || adminPassword === 'admin123')
   ) {
     console.error(
-      'Refusing to start with default admin password in production. Set ADMIN_PASSWORD to a strong secret.'
+      'Production bootstrap skipped: ADMIN_PASSWORD is missing or default. Set a strong ADMIN_PASSWORD to create the initial admin user.'
     );
     closeDb();
-    process.exit(1);
+    return;
   }
 
   console.log(`Creating admin user with email: ${adminEmail}`);
