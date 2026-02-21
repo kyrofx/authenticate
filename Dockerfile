@@ -33,7 +33,7 @@ FROM node:20-alpine AS production
 
 WORKDIR /app
 
-RUN apk add --no-cache dumb-init
+RUN apk add --no-cache dumb-init su-exec
 
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nodejs -u 1001
@@ -52,7 +52,8 @@ COPY --from=dashboard-builder /app/packages/dashboard/dist ./packages/dashboard/
 RUN mkdir -p /app/data/keys && \
     chown -R nodejs:nodejs /app/data
 
-USER nodejs
+COPY docker-entrypoint.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 3000
 
@@ -62,5 +63,5 @@ ENV HOST=0.0.0.0
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/health || exit 1
 
-ENTRYPOINT ["dumb-init", "--"]
-CMD ["sh", "-c", "node packages/server/dist/db/seed.js; node packages/server/dist/index.js"]
+ENTRYPOINT ["dumb-init", "--", "docker-entrypoint.sh"]
+CMD ["su-exec", "nodejs", "sh", "-c", "node packages/server/dist/db/seed.js; node packages/server/dist/index.js"]
