@@ -11,11 +11,19 @@ async function seed() {
   runMigrations(db);
 
   const existingAdmin = db
-    .prepare('SELECT id FROM users WHERE is_admin = 1')
-    .get();
+    .prepare('SELECT id, email FROM users WHERE is_admin = 1 ORDER BY created_at ASC LIMIT 5')
+    .all() as { id: string; email: string }[];
 
-  if (existingAdmin) {
+  if (existingAdmin.length > 0) {
     console.log('Admin user already exists, skipping seed.');
+    console.log(
+      `Existing admin emails: ${existingAdmin.map((u) => u.email).join(', ')}`
+    );
+    if (existingAdmin.some((u) => u.email === 'admin@example.com')) {
+      console.warn(
+        'Detected default admin email (admin@example.com). Consider rotating to a real admin account.'
+      );
+    }
     closeDb();
     return;
   }
@@ -27,6 +35,7 @@ async function seed() {
     config.isProd &&
     (!process.env.ADMIN_PASSWORD || adminPassword === 'admin123')
   ) {
+    console.warn(`Configured ADMIN_EMAIL for bootstrap: ${adminEmail}`);
     console.error(
       'Production bootstrap skipped: ADMIN_PASSWORD is missing or default. Set a strong ADMIN_PASSWORD to create the initial admin user.'
     );
