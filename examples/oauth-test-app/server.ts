@@ -427,24 +427,18 @@ app.get('/api-test', async (req, res) => {
 
   let body = navBar(true);
 
-  if (!API_KEY) {
-    body += `
-      <div class="card">
-        <p class="error">No API_KEY configured. Re-run setup.</p>
-      </div>
-    `;
-    res.send(renderPage('API Verify', body));
-    return;
-  }
-
   try {
-    const verifyRes = await fetch(`${AUTH_SERVER}/api/v1/verify-token`, {
+    const basic = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
+    const verifyRes = await fetch(`${AUTH_SERVER}/token/introspection`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${API_KEY}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: `Basic ${basic}`,
       },
-      body: JSON.stringify({ token: data.accessToken }),
+      body: new URLSearchParams({
+        token: data.accessToken,
+        token_type_hint: 'access_token',
+      }),
     });
 
     const result = await verifyRes.json();

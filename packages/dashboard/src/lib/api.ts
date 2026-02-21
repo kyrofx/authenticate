@@ -204,6 +204,20 @@ export const api = {
 
       delete: (id: string) =>
         request<void>(`/admin/clients/${id}`, { method: 'DELETE' }),
+
+      listAuthorizations: (id: string) =>
+        request<{ users: import('../types').User[] }>(`/admin/clients/${id}/authorizations`),
+
+      authorizeUser: (id: string, userId: string) =>
+        request<void>(`/admin/clients/${id}/authorizations`, {
+          method: 'POST',
+          body: JSON.stringify({ userId }),
+        }),
+
+      revokeUser: (id: string, userId: string) =>
+        request<void>(`/admin/clients/${id}/authorizations/${userId}`, {
+          method: 'DELETE',
+        }),
     },
 
     auditLogs: {

@@ -23,6 +23,17 @@ async function seed() {
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
   const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
 
+  if (
+    config.isProd &&
+    (!process.env.ADMIN_PASSWORD || adminPassword === 'admin123')
+  ) {
+    console.error(
+      'Refusing to start with default admin password in production. Set ADMIN_PASSWORD to a strong secret.'
+    );
+    closeDb();
+    process.exit(1);
+  }
+
   console.log(`Creating admin user with email: ${adminEmail}`);
 
   const passwordHash = await argon2.hash(adminPassword, {

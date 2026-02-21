@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { validateSession } from '../services/session.service.js';
+import { config } from '../config.js';
 import type { User, Session } from '../types/index.js';
 
 declare global {
@@ -75,7 +76,7 @@ export function setSessionCookie(
 ): void {
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: config.isProd && !config.INSECURE_COOKIES,
     sameSite: 'lax',
     maxAge,
     path: '/',
@@ -85,7 +86,7 @@ export function setSessionCookie(
 export function clearSessionCookie(res: Response): void {
   res.clearCookie(SESSION_COOKIE_NAME, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: config.isProd && !config.INSECURE_COOKIES,
     sameSite: 'lax',
     path: '/',
   });

@@ -19,6 +19,11 @@ import {
   rotateClientSecret,
   deleteClient,
 } from '../services/client.service.js';
+import {
+  authorizeUserForClient,
+  listAuthorizedUsersForClient,
+  revokeUserAuthorizationForClient,
+} from '../services/client-authorization.service.js';
 import { listAuditLogs } from '../services/audit.service.js';
 import {
   getLoginStats,
@@ -410,6 +415,71 @@ router.delete('/clients/:id', (req: Request, res: Response) => {
     resourceType: 'oauth_client',
     resourceId: client.id,
     details: { name: client.name },
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+router.get('/clients/:id/authorizations', (req: Request, res: Response) => {
+  const client = getClientById(req.params.id as string);
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  const users = listAuthorizedUsersForClient(client.id);
+  res.json({ users });
+});
+
+router.post('/clients/:id/authorizations', (req: Request, res: Response) => {
+  const client = getClientById(req.params.id as string);
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  const parsed = z.object({ userId: z.string() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid input', details: parsed.error.errors });
+    return;
+  }
+
+  const user = getUserById(parsed.data.userId);
+  if (!user || user.is_disabled) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  authorizeUserForClient(client.id, user.id, req.user!.id);
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.client_authorize_user',
+    resourceType: 'oauth_client',
+    resourceId: client.id,
+    details: { targetUserId: user.id, targetUserEmail: user.email },
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+router.delete('/clients/:id/authorizations/:userId', (req: Request, res: Response) => {
+  const client = getClientById(req.params.id as string);
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  revokeUserAuthorizationForClient(client.id, req.params.userId as string);
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.client_revoke_user',
+    resourceType: 'oauth_client',
+    resourceId: client.id,
+    details: { targetUserId: req.params.userId },
     ipAddress: getClientIp(req) || undefined,
     userAgent: getUserAgent(req) || undefined,
   });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Copy, RefreshCw, Trash2, Check } from 'lucide-react';
+import { Plus, Copy, RefreshCw, Trash2, Check, Settings } from 'lucide-react';
 import {
   Button,
   Input,
@@ -22,9 +22,11 @@ export function ClientsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showSecretModal, setShowSecretModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [selectedClient, setSelectedClient] = useState<OAuthClient | null>(null);
   const [newSecret, setNewSecret] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [userSearch, setUserSearch] = useState('');
   const [newClient, setNewClient] = useState({
     name: '',
     description: '',
@@ -33,10 +35,31 @@ export function ClientsPage() {
     requirePkce: true,
     isFirstParty: false,
   });
+  const [clientSettings, setClientSettings] = useState({
+    name: '',
+    description: '',
+    redirectUrisText: '',
+    scope: 'openid profile email',
+    requirePkce: true,
+    isFirstParty: false,
+    isDisabled: false,
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['clients'],
     queryFn: () => api.admin.clients.list({ limit: 100 }),
+  });
+
+  const { data: usersData } = useQuery({
+    queryKey: ['users-for-client-auth'],
+    queryFn: () => api.admin.users.list({ limit: 100 }),
+    enabled: showSettingsModal,
+  });
+
+  const { data: authData, isLoading: authLoading, refetch: refetchAuthorizations } = useQuery({
+    queryKey: ['client-authorizations', selectedClient?.id],
+    queryFn: () => api.admin.clients.listAuthorizations(selectedClient!.id),
+    enabled: showSettingsModal && Boolean(selectedClient),
   });
 
   const createMutation = useMutation({
@@ -89,6 +112,43 @@ export function ClientsPage() {
     },
   });
 
+  const updateClientSettingsMutation = useMutation({
+    mutationFn: () => {
+      if (!selectedClient) throw new Error('No client selected');
+      return api.admin.clients.update(selectedClient.id, {
+        name: clientSettings.name,
+        description: clientSettings.description,
+        redirectUris: clientSettings.redirectUrisText
+          .split('\n')
+          .map((uri) => uri.trim())
+          .filter(Boolean),
+        scope: clientSettings.scope,
+        requirePkce: clientSettings.requirePkce,
+        isFirstParty: clientSettings.isFirstParty,
+        isDisabled: clientSettings.isDisabled,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+    },
+  });
+
+  const authorizeUserMutation = useMutation({
+    mutationFn: ({ clientId, userId }: { clientId: string; userId: string }) =>
+      api.admin.clients.authorizeUser(clientId, userId),
+    onSuccess: () => {
+      refetchAuthorizations();
+    },
+  });
+
+  const revokeUserMutation = useMutation({
+    mutationFn: ({ clientId, userId }: { clientId: string; userId: string }) =>
+      api.admin.clients.revokeUser(clientId, userId),
+    onSuccess: () => {
+      refetchAuthorizations();
+    },
+  });
+
   const copyToClipboard = async (text: string, id: string) => {
     await navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -96,6 +156,17 @@ export function ClientsPage() {
   };
 
   const clients = data?.clients || [];
+  const users = usersData?.users || [];
+  const authorizedUserIds = new Set((authData?.users || []).map((u) => u.id));
+  const filteredUsers = users.filter((user) => {
+    if (!userSearch.trim()) return true;
+    const q = userSearch.toLowerCase();
+    return (
+      user.email.toLowerCase().includes(q) ||
+      (user.display_name || '').toLowerCase().includes(q) ||
+      (user.username || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-8">
@@ -197,6 +268,26 @@ export function ClientsPage() {
                   Created {formatDate(client.created_at)}
                 </span>
                 <div className="flex gap-1">
+                  <button
+                    onClick={() => {
+                      setSelectedClient(client);
+                      setClientSettings({
+                        name: client.name,
+                        description: client.description || '',
+                        redirectUrisText: client.redirect_uris.join('\n'),
+                        scope: client.scope,
+                        requirePkce: client.require_pkce,
+                        isFirstParty: client.is_first_party,
+                        isDisabled: client.is_disabled,
+                      });
+                      setUserSearch('');
+                      setShowSettingsModal(true);
+                    }}
+                    className="p-1.5 hover:bg-bg-subtle rounded text-fg-muted hover:text-fg"
+                    title="Client Settings"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </button>
                   <button
                     onClick={() => {
                       setSelectedClient(client);
@@ -357,6 +448,141 @@ export function ClientsPage() {
           >
             Done
           </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
+        title={`Client Settings${selectedClient ? `: ${selectedClient.name}` : ''}`}
+        description="Update client configuration and control which non-admin users are allowed to use this application."
+      >
+        <div className="space-y-5">
+          <div className="space-y-3">
+            <Input
+              label="Name"
+              value={clientSettings.name}
+              onChange={(e) => setClientSettings((s) => ({ ...s, name: e.target.value }))}
+            />
+            <Input
+              label="Description"
+              value={clientSettings.description}
+              onChange={(e) => setClientSettings((s) => ({ ...s, description: e.target.value }))}
+            />
+            <div>
+              <label className="block text-sm text-fg-muted mb-2">Redirect URIs (one per line)</label>
+              <textarea
+                className="w-full min-h-24 bg-bg-base border border-border-default rounded px-3 py-2 text-sm"
+                value={clientSettings.redirectUrisText}
+                onChange={(e) =>
+                  setClientSettings((s) => ({ ...s, redirectUrisText: e.target.value }))
+                }
+              />
+            </div>
+            <Input
+              label="Scopes"
+              value={clientSettings.scope}
+              onChange={(e) => setClientSettings((s) => ({ ...s, scope: e.target.value }))}
+            />
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={clientSettings.requirePkce}
+                onChange={(e) =>
+                  setClientSettings((s) => ({ ...s, requirePkce: e.target.checked }))
+                }
+              />
+              <span className="text-sm">Require PKCE</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={clientSettings.isFirstParty}
+                onChange={(e) =>
+                  setClientSettings((s) => ({ ...s, isFirstParty: e.target.checked }))
+                }
+              />
+              <span className="text-sm">First-party application (skip consent)</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={clientSettings.isDisabled}
+                onChange={(e) =>
+                  setClientSettings((s) => ({ ...s, isDisabled: e.target.checked }))
+                }
+              />
+              <span className="text-sm">Disable this client</span>
+            </label>
+            <div className="flex justify-end">
+              <Button
+                onClick={() => updateClientSettingsMutation.mutate()}
+                isLoading={updateClientSettingsMutation.isPending}
+              >
+                Save Client Settings
+              </Button>
+            </div>
+          </div>
+
+          <div className="border-t border-border-muted pt-4 space-y-3">
+            <h3 className="text-sm font-medium">Authorized Users</h3>
+            <p className="text-xs text-fg-muted">
+              Admin users are always allowed. Non-admin users must be authorized here.
+            </p>
+            <Input
+              placeholder="Search users by email or name"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+            />
+            <div className="max-h-64 overflow-auto border border-border-default rounded">
+              {authLoading ? (
+                <div className="p-3 text-sm text-fg-muted">Loading users...</div>
+              ) : filteredUsers.length === 0 ? (
+                <div className="p-3 text-sm text-fg-muted">No users found</div>
+              ) : (
+                <div className="divide-y divide-border-muted">
+                  {filteredUsers.map((user) => {
+                    const isAuthorized = authorizedUserIds.has(user.id);
+                    const isBusy =
+                      authorizeUserMutation.isPending || revokeUserMutation.isPending;
+                    return (
+                      <div key={user.id} className="p-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm truncate">{user.display_name || user.email}</div>
+                          <div className="text-xs text-fg-muted truncate">{user.email}</div>
+                        </div>
+                        {user.is_admin ? (
+                          <Badge variant="default">Admin (always allowed)</Badge>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant={isAuthorized ? 'secondary' : 'primary'}
+                            disabled={isBusy || !selectedClient}
+                            onClick={() => {
+                              if (!selectedClient) return;
+                              if (isAuthorized) {
+                                revokeUserMutation.mutate({
+                                  clientId: selectedClient.id,
+                                  userId: user.id,
+                                });
+                              } else {
+                                authorizeUserMutation.mutate({
+                                  clientId: selectedClient.id,
+                                  userId: user.id,
+                                });
+                              }
+                            }}
+                          >
+                            {isAuthorized ? 'Revoke' : 'Authorize'}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </Modal>
 

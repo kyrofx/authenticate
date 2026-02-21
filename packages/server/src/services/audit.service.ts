@@ -24,6 +24,8 @@ export type AuditAction =
   | 'admin.user_role_remove'
   | 'admin.client_create'
   | 'admin.client_update'
+  | 'admin.client_authorize_user'
+  | 'admin.client_revoke_user'
   | 'admin.client_delete'
   | 'admin.client_secret_rotate'
   | 'admin.invite_create'

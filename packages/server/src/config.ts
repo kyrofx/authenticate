@@ -38,6 +38,8 @@ const envSchema = z.object({
   GEOIP_DB_PATH: z.string().optional(),
 
   CORS_ORIGINS: z.string().transform((s) => s.split(',')).default('http://localhost:5173'),
+
+  INSECURE_COOKIES: z.string().default('false').transform(v => v === 'true' || v === '1'),
 });
 
 const parsed = envSchema.safeParse(process.env);

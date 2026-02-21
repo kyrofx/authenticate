@@ -279,6 +279,26 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 3,
+    name: 'client_user_authorizations',
+    up: (db: Database.Database) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS client_user_authorizations (
+          client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          authorized_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          PRIMARY KEY (client_id, user_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_client_user_authorizations_client_id
+          ON client_user_authorizations(client_id);
+        CREATE INDEX IF NOT EXISTS idx_client_user_authorizations_user_id
+          ON client_user_authorizations(user_id);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

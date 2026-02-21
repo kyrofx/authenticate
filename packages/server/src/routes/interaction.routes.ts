@@ -1,7 +1,8 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, urlencoded } from 'express';
 import type Provider from 'oidc-provider';
 import {
   getUserByEmail,
+  getUserById,
   verifyPassword,
   recordFailedLogin,
   recordSuccessfulLogin,
@@ -14,15 +15,44 @@ import { recordLoginEvent } from '../services/analytics.service.js';
 import { sendLockoutNotificationEmail } from '../services/email.service.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
 import { getClientByClientId } from '../services/client.service.js';
+import { getDb } from '../db/index.js';
+import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
+
+function debugInteractionCookie(req: Request) {
+  const raw = req.cookies?._interaction_v2 || req.cookies?._interaction;
+  if (!raw) {
+    console.error('[debug] _interaction cookie not in req.cookies');
+    return;
+  }
+  console.error(`[debug] _interaction cookie raw value: ${raw.substring(0, 12)}...`);
+  const db = getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const row = db.prepare(
+    'SELECT id, type, expires_at, created_at FROM oidc_payloads WHERE type = ? ORDER BY created_at DESC LIMIT 5'
+  ).all('Interaction') as any[];
+  console.error(`[debug] Recent Interaction rows: ${JSON.stringify(row.map((r: any) => ({ id: r.id.substring(0, 12) + '...', expires_at: r.expires_at, created_at: r.created_at, expired: r.expires_at ? r.expires_at < now : false })))}`);
+  const exact = db.prepare(
+    'SELECT id, type, expires_at FROM oidc_payloads WHERE id = ? AND type = ?'
+  ).get(raw, 'Interaction') as any;
+  console.error(`[debug] Exact match for cookie value: ${exact ? JSON.stringify({ id: exact.id.substring(0, 12) + '...', expires_at: exact.expires_at }) : 'NOT FOUND'}`);
+}
 
 export function createInteractionRoutes(provider: Provider): Router {
   const router = Router();
+  const formParser = urlencoded({ extended: true });
 
   router.get('/:uid', async (req: Request, res: Response) => {
     try {
-      const { uid } = req.params;
       const details = await provider.interactionDetails(req, res);
-      const { prompt, params } = details;
+      const { uid, prompt, params } = details as typeof details & { uid: string };
+
+      res.set('Cache-Control', 'no-store');
+      res.set('Pragma', 'no-cache');
+
+      if (req.params.uid !== uid) {
+        res.redirect(`/interaction/${uid}`);
+        return;
+      }
 
       const clientId = params.client_id as string;
       const client = getClientByClientId(clientId);
@@ -46,6 +76,17 @@ export function createInteractionRoutes(provider: Provider): Router {
           return;
         }
 
+        const user = getUserById(session.accountId);
+        if (!user || user.is_disabled) {
+          res.redirect(`/interaction/${uid}/login`);
+          return;
+        }
+
+        if (!user.is_admin && client && !isUserAuthorizedForClient(client.id, user.id)) {
+          res.status(403).send('You are not authorized to use this application.');
+          return;
+        }
+
         res.render('consent', {
           uid,
           clientName: client?.name || 'Application',
@@ -56,21 +97,26 @@ export function createInteractionRoutes(provider: Provider): Router {
       }
 
       res.status(400).send('Unknown interaction');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Interaction error:', error);
+      if (error?.name === 'SessionNotFound') {
+        console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
+        debugInteractionCookie(req);
+        res.status(400).send('Interaction session expired. Please restart authorization from the client app.');
+        return;
+      }
       res.status(500).send('Interaction error');
     }
   });
 
-  router.post('/:uid/login', async (req: Request, res: Response) => {
+  router.post('/:uid/login', formParser, async (req: Request, res: Response) => {
     try {
-      const { uid } = req.params;
       const { email, password, totpCode } = req.body;
       const ipAddress = getClientIp(req);
       const userAgent = getUserAgent(req);
 
       const details = await provider.interactionDetails(req, res);
-      const { params } = details;
+      const { uid, params } = details as typeof details & { uid: string };
       const clientId = params.client_id as string;
       const client = getClientByClientId(clientId);
 
@@ -191,6 +237,12 @@ export function createInteractionRoutes(provider: Provider): Router {
         }
       }
 
+      const oauthClient = getClientByClientId(clientId);
+      if (!user.is_admin && oauthClient && !isUserAuthorizedForClient(oauthClient.id, user.id)) {
+        renderError('Your account is not authorized to use this application');
+        return;
+      }
+
       recordSuccessfulLogin(user.id, ipAddress);
 
       recordLoginEvent({
@@ -218,8 +270,11 @@ export function createInteractionRoutes(provider: Provider): Router {
       await provider.interactionFinished(req, res, result, {
         mergeWithLastSubmission: false,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Login interaction error:', error);
+      if (error?.name === 'SessionNotFound') {
+        console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
+      }
       res.status(500).send('Login failed');
     }
   });
@@ -227,11 +282,28 @@ export function createInteractionRoutes(provider: Provider): Router {
   router.post('/:uid/consent', async (req: Request, res: Response) => {
     try {
       const details = await provider.interactionDetails(req, res);
-      const { prompt, params, session } = details;
+      const { uid, prompt, params, session } = details as typeof details & { uid: string };
       const clientId = params.client_id as string;
 
+      if (req.params.uid !== uid) {
+        res.redirect(`/interaction/${uid}`);
+        return;
+      }
+
       if (!session) {
-        res.redirect(`/interaction/${req.params.uid}/login`);
+        res.redirect(`/interaction/${uid}/login`);
+        return;
+      }
+
+      const user = getUserById(session.accountId);
+      const oauthClient = getClientByClientId(clientId);
+      if (!user || user.is_disabled) {
+        res.redirect(`/interaction/${uid}/login`);
+        return;
+      }
+
+      if (!user.is_admin && oauthClient && !isUserAuthorizedForClient(oauthClient.id, user.id)) {
+        res.status(403).send('You are not authorized to use this application.');
         return;
       }
 
@@ -279,8 +351,14 @@ export function createInteractionRoutes(provider: Provider): Router {
       await provider.interactionFinished(req, res, result, {
         mergeWithLastSubmission: true,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Consent interaction error:', error);
+      if (error?.name === 'SessionNotFound') {
+        console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
+        debugInteractionCookie(req);
+        res.status(400).send('Interaction session expired. Please restart authorization from the client app.');
+        return;
+      }
       res.status(500).send('Consent failed');
     }
   });

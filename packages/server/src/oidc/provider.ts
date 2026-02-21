@@ -88,7 +88,161 @@ export async function createOidcProvider(): Promise<Provider> {
       clientCredentials: { enabled: true },
       introspection: { enabled: true },
       revocation: { enabled: true },
-      rpInitiatedLogout: { enabled: true },
+      rpInitiatedLogout: {
+        enabled: true,
+        logoutSource: async (ctx, form) => {
+          ctx.body = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign out</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #0a0a0a;
+      --bg-surface: #111111;
+      --bg-subtle: #1f1f1f;
+      --fg-default: #fafafa;
+      --fg-muted: #a1a1a1;
+      --border-default: #262626;
+      --accent: #f97316;
+      --accent-hover: #ea580c;
+      --accent-fg: #0a0a0a;
+      --radius-sm: 2px;
+      --radius-md: 4px;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--fg-default);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container { width: 100%; max-width: 400px; }
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 32px;
+      text-align: center;
+    }
+    h1 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: 24px;
+      font-weight: 400;
+      margin-bottom: 8px;
+    }
+    .subtitle {
+      color: var(--fg-muted);
+      font-size: 14px;
+      margin-bottom: 24px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 500;
+      font-family: inherit;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 150ms;
+      width: 100%;
+    }
+    .btn-primary {
+      background-color: var(--accent);
+      color: var(--accent-fg);
+      border: none;
+    }
+    .btn-primary:hover { background-color: var(--accent-hover); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Sign out</h1>
+      <p class="subtitle">Are you sure you want to sign out?</p>
+      ${form}
+      <div style="display: flex; gap: 12px; margin-top: 24px;">
+        <button type="submit" form="op.logoutForm" class="btn" style="background:transparent;color:var(--fg-muted);border:1px solid var(--border-default);width:50%">Stay signed in</button>
+        <button type="submit" form="op.logoutForm" value="yes" name="logout" class="btn btn-primary" style="width:50%">Sign out</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+        },
+        postLogoutSuccessSource: async (ctx) => {
+          ctx.body = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Signed out</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #0a0a0a;
+      --bg-surface: #111111;
+      --fg-default: #fafafa;
+      --fg-muted: #a1a1a1;
+      --border-default: #262626;
+      --radius-md: 4px;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--fg-default);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container { width: 100%; max-width: 400px; }
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 32px;
+      text-align: center;
+    }
+    h1 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: 24px;
+      font-weight: 400;
+      margin-bottom: 8px;
+    }
+    .subtitle {
+      color: var(--fg-muted);
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Signed out</h1>
+      <p class="subtitle">You have been signed out successfully.</p>
+    </div>
+  </div>
+</body>
+</html>`;
+        },
+      },
       resourceIndicators: {
         enabled: true,
         defaultResource: () => config.OIDC_ISSUER,
@@ -106,16 +260,21 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     cookies: {
+      names: {
+        interaction: '_interaction_v2',
+        resume: '_interaction_resume_v2',
+      },
       keys: config.OIDC_COOKIE_KEYS,
       long: {
         httpOnly: true,
         sameSite: 'lax',
-        secure: config.isProd,
+        secure: config.isProd && !config.INSECURE_COOKIES,
       },
       short: {
         httpOnly: true,
+        path: '/',
         sameSite: 'lax',
-        secure: config.isProd,
+        secure: config.isProd && !config.INSECURE_COOKIES,
       },
     },
 
@@ -196,6 +355,7 @@ export async function createOidcProvider(): Promise<Provider> {
   };
 
   const provider = new Provider(config.OIDC_ISSUER, configuration);
+  provider.proxy = true;
 
   provider.on('server_error', (_ctx, err) => {
     console.error('OIDC server error:', err);

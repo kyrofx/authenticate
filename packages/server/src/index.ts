@@ -20,6 +20,7 @@ import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
 import { createInteractionRoutes } from './routes/interaction.routes.js';
+import { getInviteByCode, isInviteValid } from './services/invite.service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -43,17 +44,25 @@ async function main() {
 
   app.set('trust proxy', 1);
 
+  const enforceBrowserSecurityHeaders = config.isProd && !config.INSECURE_COOKIES;
+
   app.use(
     helmet({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-          imgSrc: ["'self'", 'data:', 'https:'],
-          scriptSrc: ["'self'"],
-        },
-      },
+      contentSecurityPolicy: enforceBrowserSecurityHeaders
+        ? {
+            directives: {
+              defaultSrc: ["'self'"],
+              formAction: ["'self'", config.BASE_URL, config.OIDC_ISSUER],
+              styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+              fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+              imgSrc: ["'self'", 'data:', 'https:'],
+              scriptSrc: ["'self'", "'unsafe-inline'"],
+            },
+          }
+        : false,
+      strictTransportSecurity: enforceBrowserSecurityHeaders
+        ? undefined
+        : false,
     })
   );
 
@@ -64,25 +73,42 @@ async function main() {
     })
   );
 
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
   app.use(globalRateLimit);
+
+  // Body parsers scoped to routes that need them.
+  // oidc-provider handles its own body parsing; upstream parsers break
+  // interaction cookie / session lookup (causes SessionNotFound).
+  const jsonParser = express.json();
+  const formParser = express.urlencoded({ extended: true });
 
   app.get('/health', (req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  app.use('/api/auth', authRoutes);
-  app.use('/api/admin', adminRoutes);
-  app.use('/api/v1', publicApiRoutes);
+  app.use('/api/auth', jsonParser, formParser, authRoutes);
+  app.use('/api/admin', jsonParser, formParser, adminRoutes);
+  app.use('/api/v1', jsonParser, formParser, publicApiRoutes);
 
   // Serve dashboard static files (before OIDC provider)
   const dashboardPath = path.resolve(__dirname, '../../dashboard/dist');
   app.use('/dashboard', express.static(dashboardPath));
   app.get('/dashboard/*', (req, res) => {
     res.sendFile(path.join(dashboardPath, 'index.html'));
+  });
+
+  // Registration page (must be before oidc-provider callback)
+  app.get('/register', (req, res) => {
+    const code = req.query.invite as string | undefined;
+    let invite = null;
+    if (code) {
+      const found = getInviteByCode(code);
+      if (found && isInviteValid(found).valid) {
+        invite = { email: found.email };
+      }
+    }
+    res.render('register', { inviteCode: code || null, invite });
   });
 
   const provider = await createOidcProvider();
@@ -108,6 +134,9 @@ async function main() {
   const server = app.listen(config.PORT, config.HOST, () => {
     console.log(`Server running at http://${config.HOST}:${config.PORT}`);
     console.log(`OIDC discovery: http://${config.HOST}:${config.PORT}/.well-known/openid-configuration`);
+    if (config.INSECURE_COOKIES) {
+      console.log('INSECURE_COOKIES is enabled — cookies will not use the Secure flag');
+    }
   });
 
   const shutdown = () => {

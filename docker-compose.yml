@@ -32,6 +32,7 @@ services:
       - AUTH_RATE_LIMIT_MAX=${AUTH_RATE_LIMIT_MAX:-10}
       - GEOIP_DB_PATH=${GEOIP_DB_PATH:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - INSECURE_COOKIES=${INSECURE_COOKIES:-false}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
     healthcheck:
