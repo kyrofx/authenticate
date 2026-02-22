@@ -63,6 +63,12 @@ export async function createOidcProvider(): Promise<Provider> {
       const user = getUserById(id);
       if (!user || user.is_disabled) return undefined;
 
+      const profileName =
+        user.display_name ||
+        [user.first_name, user.last_name].filter(Boolean).join(' ').trim() ||
+        user.username ||
+        user.email;
+
       return {
         accountId: user.id,
         async claims() {
@@ -70,6 +76,11 @@ export async function createOidcProvider(): Promise<Provider> {
             sub: user.id,
             email: user.email,
             email_verified: Boolean(user.email_verified),
+            name: profileName,
+            preferred_username: user.username || undefined,
+            given_name: user.first_name || undefined,
+            family_name: user.last_name || undefined,
+            picture: user.avatar_url || undefined,
           };
         },
       };
@@ -80,7 +91,7 @@ export async function createOidcProvider(): Promise<Provider> {
     claims: {
       openid: ['sub'],
       email: ['email', 'email_verified'],
-      profile: ['name', 'picture'],
+      profile: ['name', 'preferred_username', 'given_name', 'family_name', 'picture'],
     },
 
     features: {
