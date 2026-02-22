@@ -38,6 +38,11 @@ async function main() {
 
   const db = initDb(config.DATABASE_PATH);
   runMigrations(db);
+  const dbFiles = db.pragma('database_list', { simple: false }) as Array<{
+    file: string;
+  }>;
+  const mainDbPath = dbFiles.find((entry) => entry.file)?.file || '(unknown)';
+  console.log(`SQLite main DB: ${mainDbPath}`);
   console.log('Database initialized');
 
   initEmailService();
@@ -111,6 +116,31 @@ async function main() {
   );
 
   app.use(cookieParser());
+
+  // Authentication/OIDC endpoints must never be cached by intermediaries.
+  app.use((req, res, next) => {
+    const noStorePrefixes = [
+      '/auth',
+      '/interaction',
+      '/token',
+      '/me',
+      '/userinfo',
+      '/revocation',
+      '/introspection',
+      '/session',
+      '/device',
+      '/.well-known',
+    ];
+
+    if (noStorePrefixes.some((prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`))) {
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.set('Pragma', 'no-cache');
+      res.set('Expires', '0');
+      res.vary('Cookie');
+    }
+
+    next();
+  });
 
   // Serve static assets (logos, etc.)
   app.use('/static', express.static(path.resolve(__dirname, '../public')));
