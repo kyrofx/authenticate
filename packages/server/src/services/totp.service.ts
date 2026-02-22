@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
 import type { User } from '../types/index.js';
 
-const ISSUER = 'Auth';
+const ISSUER = 'Aegis';
 const RECOVERY_CODE_COUNT = 10;
 
 export function generateTotpSecret(user: User): {

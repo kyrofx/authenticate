@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Input, Card, CardContent } from '@/components/ui';
 import { useAuthStore } from '@/stores/auth.store';
 import { ApiError } from '@/lib/api';
+import logo from '@/assets/logo.png';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -44,9 +45,11 @@ export function LoginPage() {
     <div className="min-h-screen flex items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardContent className="pt-6">
-          <h1 className="text-2xl font-serif text-center mb-2">Auth Dashboard</h1>
+          <div className="flex justify-center mb-6">
+            <img src={logo} alt="Aegis by KyroNet" className="h-10" />
+          </div>
           <p className="text-fg-muted text-center text-sm mb-6">
-            Sign in to manage your authentication system
+            Sign in to manage your identity provider
           </p>
 
           {error && (

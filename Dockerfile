@@ -47,6 +47,7 @@ RUN npm ci --workspace=packages/server --omit=dev
 
 COPY --from=server-builder /app/packages/server/dist ./packages/server/dist
 COPY --from=server-builder /app/packages/server/views ./packages/server/views
+COPY --from=server-builder /app/packages/server/public ./packages/server/public
 COPY --from=dashboard-builder /app/packages/dashboard/dist ./packages/dashboard/dist
 
 RUN mkdir -p /app/data/keys && \

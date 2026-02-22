@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import logoSmall from '@/assets/logo-small.png';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Overview' },
@@ -33,7 +34,7 @@ export function Sidebar() {
   return (
     <aside className="w-64 h-screen bg-bg-surface border-r border-border flex flex-col">
       <div className="p-6">
-        <h1 className="text-xl font-serif">Auth</h1>
+        <img src={logoSmall} alt="Aegis" className="h-7" />
       </div>
 
       <nav className="flex-1 px-3">

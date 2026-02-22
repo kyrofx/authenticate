@@ -26,7 +26,7 @@ import { getCorsOriginsSetting, isOriginAllowed } from './services/app-settings.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function main() {
-  console.log('Starting auth server...');
+  console.log('Starting Aegis server...');
 
   const db = initDb(config.DATABASE_PATH);
   runMigrations(db);
@@ -96,6 +96,9 @@ async function main() {
   );
 
   app.use(cookieParser());
+
+  // Serve static assets (logos, etc.)
+  app.use('/static', express.static(path.resolve(__dirname, '../public')));
 
   // Serve uploaded files (backgrounds, etc.)
   const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));

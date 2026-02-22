@@ -185,6 +185,8 @@
     <div class="card">
       <% if (clientLogo) { %>
         <img src="<%= clientLogo %>" alt="<%= clientName %>" class="logo">
+      <% } else { %>
+        <img src="/static/logo-small.png" alt="Aegis" class="logo" style="width: auto; height: 28px; border-radius: 0;">
       <% } %>
       <h1>Sign in</h1>
       <p class="subtitle">to continue to <%= clientName %></p>
