@@ -7,6 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&family=JetBrains+Mono&display=swap" rel="stylesheet">
+  <% if (turnstileSiteKey) { %>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <% } %>
   <style>
     :root {
       --bg-base: #0a0a0a;
@@ -41,7 +44,23 @@
       line-height: 1.5;
     }
 
-    .container { width: 100%; max-width: 400px; }
+    <% if (loginBackground) { %>
+    .bg-image {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background: url('<%= loginBackground %>') center/cover no-repeat;
+    }
+    .bg-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(2px);
+    }
+    <% } %>
+
+    .container { width: 100%; max-width: 400px; position: relative; z-index: 2; }
 
     .card {
       background-color: var(--bg-surface);
@@ -149,9 +168,19 @@
       letter-spacing: 0.5em;
       text-align: center;
     }
+
+    .turnstile-wrapper {
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: center;
+    }
   </style>
 </head>
 <body>
+  <% if (loginBackground) { %>
+    <div class="bg-image"></div>
+    <div class="bg-overlay"></div>
+  <% } %>
   <div class="container">
     <div class="card">
       <% if (clientLogo) { %>
@@ -205,6 +234,12 @@
               autocomplete="one-time-code"
               autofocus
             >
+          </div>
+        <% } %>
+
+        <% if (turnstileSiteKey) { %>
+          <div class="turnstile-wrapper">
+            <div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>" data-theme="dark"></div>
           </div>
         <% } %>
 

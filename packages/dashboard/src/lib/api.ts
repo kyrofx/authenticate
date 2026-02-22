@@ -218,6 +218,24 @@ export const api = {
         request<void>(`/admin/clients/${id}/authorizations/${userId}`, {
           method: 'DELETE',
         }),
+
+      uploadBackground: async (id: string, file: File) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        const response = await fetch(`${API_BASE}/admin/clients/${id}/background`, {
+          method: 'POST',
+          body: formData,
+          credentials: 'include',
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          throw new ApiError(response.status, response.statusText, data);
+        }
+        return response.json() as Promise<{ login_background_uri: string }>;
+      },
+
+      removeBackground: (id: string) =>
+        request<void>(`/admin/clients/${id}/background`, { method: 'DELETE' }),
     },
 
     auditLogs: {
@@ -315,6 +333,20 @@ export const api = {
           method: 'PUT',
           body: JSON.stringify({ corsOrigins }),
         }),
+
+      getTurnstile: () =>
+        request<{ enabled: boolean; siteKey: string; secretKey: string }>(
+          '/admin/settings/turnstile'
+        ),
+
+      updateTurnstile: (siteKey: string, secretKey: string) =>
+        request<{ enabled: boolean; siteKey: string; secretKey: string }>(
+          '/admin/settings/turnstile',
+          {
+            method: 'PUT',
+            body: JSON.stringify({ siteKey, secretKey }),
+          }
+        ),
     },
 
     invites: {

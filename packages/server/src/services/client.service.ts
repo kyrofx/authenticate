@@ -9,6 +9,7 @@ export function toPublicClient(client: OAuthClient): PublicOAuthClient {
     name: client.name,
     description: client.description,
     logo_uri: client.logo_uri,
+    login_background_uri: client.login_background_uri,
     redirect_uris: JSON.parse(client.redirect_uris),
     grant_types: JSON.parse(client.grant_types),
     scope: client.scope,
@@ -111,6 +112,7 @@ export function updateClient(
     requirePkce: boolean;
     isFirstParty: boolean;
     isDisabled: boolean;
+    loginBackgroundUri: string | null;
   }>
 ): OAuthClient | null {
   const db = getDb();
@@ -158,6 +160,10 @@ export function updateClient(
   if (updates.isDisabled !== undefined) {
     fields.push('is_disabled = ?');
     values.push(updates.isDisabled ? 1 : 0);
+  }
+  if (updates.loginBackgroundUri !== undefined) {
+    fields.push('login_background_uri = ?');
+    values.push(updates.loginBackgroundUri);
   }
 
   values.push(id);

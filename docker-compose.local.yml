@@ -1,0 +1,24 @@
+services:
+  auth:
+    build: .
+    container_name: auth-local
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - HOST=0.0.0.0
+      - BASE_URL=http://localhost:3000
+      - OIDC_ISSUER=http://localhost:3000
+      - OIDC_COOKIE_KEYS=local-dev-cookie-key-1,local-dev-cookie-key-2
+      - ADMIN_SESSION_SECRET=local-dev-session-secret-32chars!
+      - CORS_ORIGINS=*
+      - INSECURE_COOKIES=true
+      - ADMIN_EMAIL=admin@example.com
+      - ADMIN_PASSWORD=admin123
+    volumes:
+      - auth-local-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  auth-local-data:

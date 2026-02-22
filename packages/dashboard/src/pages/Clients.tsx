@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Copy, RefreshCw, Trash2, Check, Settings } from 'lucide-react';
+import { Plus, Copy, RefreshCw, Trash2, Check, Settings, Upload, X } from 'lucide-react';
 import {
   Button,
   Input,
@@ -146,6 +146,21 @@ export function ClientsPage() {
       api.admin.clients.revokeUser(clientId, userId),
     onSuccess: () => {
       refetchAuthorizations();
+    },
+  });
+
+  const uploadBackgroundMutation = useMutation({
+    mutationFn: ({ clientId, file }: { clientId: string; file: File }) =>
+      api.admin.clients.uploadBackground(clientId, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+    },
+  });
+
+  const removeBackgroundMutation = useMutation({
+    mutationFn: (clientId: string) => api.admin.clients.removeBackground(clientId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
     },
   });
 
@@ -522,6 +537,47 @@ export function ClientsPage() {
                 Save Client Settings
               </Button>
             </div>
+          </div>
+
+          <div className="border-t border-border-muted pt-4 space-y-3">
+            <h3 className="text-sm font-medium">Login Background Image</h3>
+            <p className="text-xs text-fg-muted">
+              Upload a background image for this client's login page.
+            </p>
+            {selectedClient?.login_background_uri && (
+              <div className="relative inline-block">
+                <img
+                  src={selectedClient.login_background_uri}
+                  alt="Login background"
+                  className="w-full max-h-32 object-cover rounded border border-border-default"
+                />
+                <button
+                  onClick={() => selectedClient && removeBackgroundMutation.mutate(selectedClient.id)}
+                  className="absolute top-1 right-1 p-1 bg-bg-base/80 rounded hover:bg-error/20"
+                  title="Remove background"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+            <label className="flex items-center gap-2 cursor-pointer">
+              <div className="flex items-center gap-2 px-3 py-2 bg-bg-subtle border border-border-default rounded text-sm hover:bg-bg-base transition-colors">
+                <Upload className="h-4 w-4 text-fg-muted" />
+                <span>{selectedClient?.login_background_uri ? 'Replace image' : 'Upload image'}</span>
+              </div>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file && selectedClient) {
+                    uploadBackgroundMutation.mutate({ clientId: selectedClient.id, file });
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
           </div>
 
           <div className="border-t border-border-muted pt-4 space-y-3">

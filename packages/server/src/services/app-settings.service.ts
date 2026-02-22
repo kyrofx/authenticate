@@ -49,6 +49,21 @@ export function setCorsOriginsSetting(origins: string[]): void {
   setSetting(CORS_ORIGINS_KEY, normalized.join(','));
 }
 
+export function getTurnstileSettings(): { enabled: boolean; siteKey: string; secretKey: string } {
+  const siteKey = getSetting('turnstile_site_key') || '';
+  const secretKey = getSetting('turnstile_secret_key') || '';
+  return {
+    enabled: Boolean(siteKey && secretKey),
+    siteKey,
+    secretKey,
+  };
+}
+
+export function setTurnstileSettings(settings: { siteKey: string; secretKey: string }): void {
+  setSetting('turnstile_site_key', settings.siteKey);
+  setSetting('turnstile_secret_key', settings.secretKey);
+}
+
 export function isOriginAllowed(origin: string, patterns: string[]): boolean {
   let originUrl: URL;
   try {

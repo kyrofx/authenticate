@@ -312,6 +312,15 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 5,
+    name: 'client_login_background',
+    up: (db: Database.Database) => {
+      db.exec(`
+        ALTER TABLE oauth_clients ADD COLUMN login_background_uri TEXT;
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

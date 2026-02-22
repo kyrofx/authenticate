@@ -17,6 +17,24 @@ import { getClientIp, getUserAgent } from '../utils/request.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { getDb } from '../db/index.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
+import { getTurnstileSettings } from '../services/app-settings.service.js';
+
+function renderErrorPage(
+  res: Response,
+  statusCode: number,
+  title: string,
+  message: string,
+  detail?: string,
+  retryUrl?: string
+) {
+  res.status(statusCode).render('error', {
+    statusCode,
+    title,
+    message,
+    detail: detail || null,
+    retryUrl: retryUrl || null,
+  });
+}
 
 function debugInteractionCookie(req: Request) {
   const raw = req.cookies?._interaction_v2 || req.cookies?._interaction;
@@ -58,10 +76,13 @@ export function createInteractionRoutes(provider: Provider): Router {
       const client = getClientByClientId(clientId);
 
       if (prompt.name === 'login') {
+        const turnstile = getTurnstileSettings();
         res.render('login', {
           uid,
           clientName: client?.name || 'Application',
           clientLogo: client?.logo_uri,
+          loginBackground: client?.login_background_uri || null,
+          turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : null,
           error: null,
           email: '',
           requiresTwoFactor: false,
@@ -83,7 +104,11 @@ export function createInteractionRoutes(provider: Provider): Router {
         }
 
         if (!user.is_admin && client && !isUserAuthorizedForClient(client.id, user.id)) {
-          res.status(403).send('You are not authorized to use this application.');
+          renderErrorPage(
+            res, 403, 'Access Denied',
+            'Your account is not authorized to use this application.',
+            'Contact your administrator to request access to this application.'
+          );
           return;
         }
 
@@ -96,16 +121,28 @@ export function createInteractionRoutes(provider: Provider): Router {
         return;
       }
 
-      res.status(400).send('Unknown interaction');
+      renderErrorPage(
+        res, 400, 'Bad Request',
+        'The server received an interaction type it doesn\'t understand.',
+        'This usually means the authorization request was malformed. Go back to the application and try again.'
+      );
     } catch (error: any) {
       console.error('Interaction error:', error);
       if (error?.name === 'SessionNotFound') {
         console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
         debugInteractionCookie(req);
-        res.status(400).send('Interaction session expired. Please restart authorization from the client app.');
+        renderErrorPage(
+          res, 400, 'Session Expired',
+          'Your interaction session has expired or is no longer valid.',
+          'Please go back to the application you were trying to sign into and start the authorization process again.'
+        );
         return;
       }
-      res.status(500).send('Interaction error');
+      renderErrorPage(
+        res, 500, 'Something Went Wrong',
+        'An unexpected error occurred while processing the interaction.',
+        'Please try again. If the problem persists, contact your administrator.'
+      );
     }
   });
 
@@ -120,11 +157,15 @@ export function createInteractionRoutes(provider: Provider): Router {
       const clientId = params.client_id as string;
       const client = getClientByClientId(clientId);
 
+      const turnstile = getTurnstileSettings();
+
       const renderError = (error: string, requiresTwoFactor = false) => {
         res.render('login', {
           uid,
           clientName: client?.name || 'Application',
           clientLogo: client?.logo_uri,
+          loginBackground: client?.login_background_uri || null,
+          turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : null,
           error,
           email,
           requiresTwoFactor,
@@ -134,6 +175,35 @@ export function createInteractionRoutes(provider: Provider): Router {
       if (!email || !password) {
         renderError('Email and password are required');
         return;
+      }
+
+      // Validate Cloudflare Turnstile if configured
+      if (turnstile.enabled) {
+        const turnstileToken = req.body['cf-turnstile-response'];
+        if (!turnstileToken) {
+          renderError('Please complete the captcha verification');
+          return;
+        }
+        try {
+          const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              secret: turnstile.secretKey,
+              response: turnstileToken,
+              remoteip: ipAddress || '',
+            }),
+          });
+          const verifyData = await verifyRes.json() as { success: boolean };
+          if (!verifyData.success) {
+            renderError('Captcha verification failed. Please try again.');
+            return;
+          }
+        } catch (err) {
+          console.error('Turnstile verification error:', err);
+          renderError('Captcha verification failed. Please try again.');
+          return;
+        }
       }
 
       const user = getUserByEmail(email);
@@ -274,8 +344,18 @@ export function createInteractionRoutes(provider: Provider): Router {
       console.error('Login interaction error:', error);
       if (error?.name === 'SessionNotFound') {
         console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
+        renderErrorPage(
+          res, 400, 'Session Expired',
+          'Your login session has expired or is no longer valid.',
+          'Please go back to the application you were trying to sign into and start the login process again.'
+        );
+        return;
       }
-      res.status(500).send('Login failed');
+      renderErrorPage(
+        res, 500, 'Login Failed',
+        'An unexpected error occurred while processing your login.',
+        'Please try again. If the problem persists, contact your administrator.'
+      );
     }
   });
 
@@ -303,7 +383,11 @@ export function createInteractionRoutes(provider: Provider): Router {
       }
 
       if (!user.is_admin && oauthClient && !isUserAuthorizedForClient(oauthClient.id, user.id)) {
-        res.status(403).send('You are not authorized to use this application.');
+        renderErrorPage(
+          res, 403, 'Access Denied',
+          'Your account is not authorized to use this application.',
+          'Contact your administrator to request access to this application.'
+        );
         return;
       }
 
@@ -356,10 +440,18 @@ export function createInteractionRoutes(provider: Provider): Router {
       if (error?.name === 'SessionNotFound') {
         console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
         debugInteractionCookie(req);
-        res.status(400).send('Interaction session expired. Please restart authorization from the client app.');
+        renderErrorPage(
+          res, 400, 'Session Expired',
+          'Your consent session has expired or is no longer valid.',
+          'Please go back to the application and start the authorization process again.'
+        );
         return;
       }
-      res.status(500).send('Consent failed');
+      renderErrorPage(
+        res, 500, 'Consent Failed',
+        'An unexpected error occurred while processing your authorization.',
+        'Please try again. If the problem persists, contact your administrator.'
+      );
     }
   });
 
@@ -375,7 +467,11 @@ export function createInteractionRoutes(provider: Provider): Router {
       });
     } catch (error) {
       console.error('Abort interaction error:', error);
-      res.status(500).send('Abort failed');
+      renderErrorPage(
+        res, 500, 'Abort Failed',
+        'An unexpected error occurred while cancelling the authorization.',
+        'You can close this tab and return to the application.'
+      );
     }
   });
 

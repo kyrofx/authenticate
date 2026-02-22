@@ -33,7 +33,7 @@ FROM node:20-alpine AS production
 
 WORKDIR /app
 
-RUN apk add --no-cache dumb-init su-exec
+RUN apk add --no-cache dumb-init su-exec openssl
 
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nodejs -u 1001

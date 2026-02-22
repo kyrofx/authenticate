@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Shield, Key, Monitor, Trash2 } from 'lucide-react';
+import { Shield, Key, Monitor, Trash2, ShieldCheck } from 'lucide-react';
 import {
   Button,
   Input,
@@ -31,6 +31,8 @@ export function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [corsOriginsText, setCorsOriginsText] = useState('');
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
+  const [turnstileSecretKey, setTurnstileSecretKey] = useState('');
 
   const { data: sessions } = useQuery({
     queryKey: ['sessions'],
@@ -43,11 +45,24 @@ export function SettingsPage() {
     enabled: Boolean(user?.isAdmin),
   });
 
+  const { data: turnstileSettings } = useQuery({
+    queryKey: ['admin-turnstile-settings'],
+    queryFn: () => api.admin.settings.getTurnstile(),
+    enabled: Boolean(user?.isAdmin),
+  });
+
   useEffect(() => {
     if (corsSettings) {
       setCorsOriginsText(corsSettings.corsOrigins.join('\n'));
     }
   }, [corsSettings]);
+
+  useEffect(() => {
+    if (turnstileSettings) {
+      setTurnstileSiteKey(turnstileSettings.siteKey);
+      setTurnstileSecretKey(turnstileSettings.secretKey);
+    }
+  }, [turnstileSettings]);
 
   const updateCorsMutation = useMutation({
     mutationFn: () =>
@@ -59,6 +74,14 @@ export function SettingsPage() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-cors-settings'] });
+    },
+  });
+
+  const updateTurnstileMutation = useMutation({
+    mutationFn: () =>
+      api.admin.settings.updateTurnstile(turnstileSiteKey.trim(), turnstileSecretKey.trim()),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-turnstile-settings'] });
     },
   });
 
@@ -239,7 +262,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {user?.isAdmin && (
+        {user?.isAdmin && (<>
           <Card>
             <CardHeader>
               <div className="flex items-center gap-3">
@@ -272,7 +295,57 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
-        )}
+
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-bg-subtle rounded-sm">
+                  <ShieldCheck className="h-5 w-5 text-fg-muted" />
+                </div>
+                <div>
+                  <CardTitle className="text-base">Cloudflare Turnstile</CardTitle>
+                  <CardDescription>
+                    Protect login pages with Cloudflare Turnstile captcha verification.
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Input
+                label="Site Key"
+                value={turnstileSiteKey}
+                onChange={(e) => setTurnstileSiteKey(e.target.value)}
+                placeholder="0x4AAAAAAA..."
+              />
+              <Input
+                label="Secret Key"
+                type="password"
+                value={turnstileSecretKey}
+                onChange={(e) => setTurnstileSecretKey(e.target.value)}
+                placeholder="0x4AAAAAAA..."
+              />
+              <p className="text-xs text-fg-muted">
+                Leave both fields empty to disable Turnstile. Get keys from the{' '}
+                <a
+                  href="https://dash.cloudflare.com/turnstile"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent hover:underline"
+                >
+                  Cloudflare dashboard
+                </a>.
+              </p>
+              <div className="flex justify-end">
+                <Button
+                  onClick={() => updateTurnstileMutation.mutate()}
+                  isLoading={updateTurnstileMutation.isPending}
+                >
+                  Save Turnstile Settings
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </>)}
       </div>
 
       <Modal

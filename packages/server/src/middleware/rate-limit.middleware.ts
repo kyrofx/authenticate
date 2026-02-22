@@ -1,12 +1,29 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { type Options } from 'express-rate-limit';
+import type { Request, Response } from 'express';
 import { config } from '../config.js';
+
+function rateLimitHandler(message: string) {
+  return (req: Request, res: Response) => {
+    if (req.path.startsWith('/api/')) {
+      res.status(429).json({ error: message });
+      return;
+    }
+    res.status(429).render('error', {
+      statusCode: 429,
+      title: 'Too Many Requests',
+      message,
+      detail: 'You\'ve sent too many requests in a short period. Please wait a moment and try again.',
+      retryUrl: null,
+    });
+  };
+}
 
 export const globalRateLimit = rateLimit({
   windowMs: config.RATE_LIMIT_WINDOW_MS,
   max: config.RATE_LIMIT_MAX_REQUESTS,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many requests, please try again later.' },
+  handler: rateLimitHandler('Too many requests, please try again later.'),
   keyGenerator: (req) => {
     return (
       req.ip ||
@@ -21,7 +38,7 @@ export const authRateLimit = rateLimit({
   max: config.AUTH_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many authentication attempts, please try again later.' },
+  handler: rateLimitHandler('Too many authentication attempts, please try again later.'),
   keyGenerator: (req) => {
     const ip =
       req.ip ||
@@ -38,7 +55,7 @@ export const strictRateLimit = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many attempts, please try again in an hour.' },
+  handler: rateLimitHandler('Too many attempts, please try again in an hour.'),
   keyGenerator: (req) => {
     return (
       req.ip ||

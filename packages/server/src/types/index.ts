@@ -51,6 +51,7 @@ export interface OAuthClient {
   created_at: number;
   updated_at: number;
   created_by: string | null;
+  login_background_uri: string | null;
 }
 
 export interface Session {
@@ -241,6 +242,7 @@ export interface PublicOAuthClient {
   name: string;
   description: string | null;
   logo_uri: string | null;
+  login_background_uri: string | null;
   redirect_uris: string[];
   grant_types: string[];
   scope: string;

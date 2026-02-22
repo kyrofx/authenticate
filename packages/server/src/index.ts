@@ -57,7 +57,8 @@ async function main() {
               styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
               fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
               imgSrc: ["'self'", 'data:', 'https:'],
-              scriptSrc: ["'self'", "'unsafe-inline'"],
+              scriptSrc: ["'self'", "'unsafe-inline'", 'https://challenges.cloudflare.com'],
+              frameSrc: ["'self'", 'https://challenges.cloudflare.com'],
             },
           }
         : false,
@@ -83,7 +84,9 @@ async function main() {
             return;
           }
 
-          callback(new Error('Origin not allowed by CORS'));
+          // Reject without throwing — browser enforces CORS via missing headers
+          console.warn(`CORS rejected origin: ${origin}`);
+          callback(null, false);
         } catch (error) {
           callback(error as Error);
         }
@@ -93,6 +96,10 @@ async function main() {
   );
 
   app.use(cookieParser());
+
+  // Serve uploaded files (backgrounds, etc.)
+  const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
+  app.use('/uploads', express.static(path.resolve(dataDir, 'uploads')));
 
   app.use(globalRateLimit);
 
@@ -147,7 +154,21 @@ async function main() {
 
   app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
     console.error('Unhandled error:', err);
-    res.status(500).json({ error: 'Internal server error' });
+
+    // API routes get JSON errors
+    if (req.path.startsWith('/api/')) {
+      res.status(500).json({ error: 'Internal server error' });
+      return;
+    }
+
+    // Everything else gets the error page
+    res.status(500).render('error', {
+      statusCode: 500,
+      title: 'Internal Server Error',
+      message: 'The server encountered an unexpected error while processing your request.',
+      detail: 'Please try again later. If the problem persists, contact your administrator.',
+      retryUrl: null,
+    });
   });
 
   const server = app.listen(config.PORT, config.HOST, () => {

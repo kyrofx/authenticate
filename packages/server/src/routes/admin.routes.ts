@@ -1,5 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 import {
   listUsers,
   getUserById,
@@ -27,6 +30,8 @@ import {
 import {
   getCorsOriginsSetting,
   setCorsOriginsSetting,
+  getTurnstileSettings,
+  setTurnstileSettings,
 } from '../services/app-settings.service.js';
 import { listAuditLogs } from '../services/audit.service.js';
 import {
@@ -62,6 +67,31 @@ import {
 import { createAuditLog } from '../services/audit.service.js';
 import { authMiddleware, adminMiddleware } from '../middleware/auth.middleware.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
+import { config } from '../config.js';
+
+const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
+const backgroundsDir = path.resolve(dataDir, 'uploads/backgrounds');
+
+const backgroundUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      fs.mkdirSync(backgroundsDir, { recursive: true });
+      cb(null, backgroundsDir);
+    },
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname) || '.png';
+      cb(null, `${req.params.id}-${Date.now()}${ext}`);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed'));
+    }
+  },
+});
 
 const router = Router();
 
@@ -510,6 +540,108 @@ router.put('/settings/cors-origins', (req: Request, res: Response) => {
     resourceType: 'settings',
     resourceId: 'cors-origins',
     details: { corsOrigins: parsed.data.corsOrigins },
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.status(204).send();
+});
+
+// ==================== Turnstile Settings Routes ====================
+
+router.get('/settings/turnstile', (_req: Request, res: Response) => {
+  const settings = getTurnstileSettings();
+  res.json(settings);
+});
+
+router.put('/settings/turnstile', (req: Request, res: Response) => {
+  const parsed = z
+    .object({
+      siteKey: z.string(),
+      secretKey: z.string(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid input', details: parsed.error.errors });
+    return;
+  }
+
+  setTurnstileSettings(parsed.data);
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.settings_update_turnstile',
+    resourceType: 'settings',
+    resourceId: 'turnstile',
+    ipAddress: getClientIp(req) || undefined,
+    userAgent: getUserAgent(req) || undefined,
+  });
+
+  res.json(getTurnstileSettings());
+});
+
+// ==================== Client Background Image Routes ====================
+
+router.post('/clients/:id/background', backgroundUpload.single('file'), (req: Request, res: Response) => {
+  try {
+    const client = getClientById(req.params.id as string);
+    if (!client) {
+      res.status(404).json({ error: 'Client not found' });
+      return;
+    }
+
+    if (!req.file) {
+      res.status(400).json({ error: 'No file uploaded' });
+      return;
+    }
+
+    // Remove old background file if it exists
+    if (client.login_background_uri) {
+      const oldPath = path.resolve(dataDir, client.login_background_uri.replace(/^\//, ''));
+      if (fs.existsSync(oldPath)) {
+        fs.unlinkSync(oldPath);
+      }
+    }
+
+    const uri = `/uploads/backgrounds/${req.file.filename}`;
+    updateClient(client.id, { loginBackgroundUri: uri });
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'admin.client_background_upload',
+      resourceType: 'oauth_client',
+      resourceId: client.id,
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ login_background_uri: uri });
+  } catch (error) {
+    console.error('Upload background error:', error);
+    res.status(500).json({ error: 'Failed to upload background' });
+  }
+});
+
+router.delete('/clients/:id/background', (req: Request, res: Response) => {
+  const client = getClientById(req.params.id as string);
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  if (client.login_background_uri) {
+    const filePath = path.resolve(dataDir, client.login_background_uri.replace(/^\//, ''));
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+
+  updateClient(client.id, { loginBackgroundUri: null });
+
+  createAuditLog({
+    userId: req.user!.id,
+    action: 'admin.client_background_remove',
+    resourceType: 'oauth_client',
+    resourceId: client.id,
     ipAddress: getClientIp(req) || undefined,
     userAgent: getUserAgent(req) || undefined,
   });
