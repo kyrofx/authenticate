@@ -101,10 +101,10 @@ async function main() {
             return;
           }
 
-          // Reject Origin: null — it can be forged via sandboxed iframes/file URIs.
+          // Origin: null comes from sandboxed iframes (e.g. Cloudflare Turnstile challenges).
+          // Allow it — CORS alone is not a security boundary; auth cookies + SameSite enforce access.
           if (origin === 'null') {
-            console.warn('CORS rejected Origin: null');
-            callback(null, false);
+            callback(null, true);
             return;
           }
 
