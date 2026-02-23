@@ -20,8 +20,5 @@
   },
   "engines": {
     "node": ">=20.0.0"
-  },
-  "dependencies": {
-    "resend": "^6.9.2"
   }
 }

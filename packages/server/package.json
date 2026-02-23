@@ -34,6 +34,7 @@
     "oidc-provider": "^8.5.1",
     "otpauth": "^9.3.4",
     "qrcode": "^1.5.4",
+    "resend": "^6.9.2",
     "ua-parser-js": "^1.0.39",
     "zod": "^3.23.8"
   },
