@@ -24,6 +24,9 @@ const envSchema = z.object({
   ADMIN_SESSION_SECRET: z.string().min(16),
   ADMIN_SESSION_MAX_AGE: z.coerce.number().default(86400000),
 
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
+
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_SECURE: z.coerce.boolean().default(false),

@@ -1,12 +1,23 @@
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
+import { Resend } from 'resend';
 import { config } from '../config.js';
 
 let transporter: Transporter | null = null;
+let resend: Resend | null = null;
+let emailFrom: string | undefined;
 
 export function initEmailService(): void {
+  // Prefer Resend over SMTP
+  if (config.RESEND_API_KEY) {
+    resend = new Resend(config.RESEND_API_KEY);
+    emailFrom = config.EMAIL_FROM || config.SMTP_FROM;
+    console.log('Email service initialized (Resend)');
+    return;
+  }
+
   if (!config.SMTP_HOST) {
-    console.warn('SMTP not configured, email sending disabled');
+    console.warn('No email provider configured (set RESEND_API_KEY or SMTP_HOST)');
     return;
   }
 
@@ -23,7 +34,8 @@ export function initEmailService(): void {
         : undefined,
   });
 
-  console.log('Email service initialized');
+  emailFrom = config.SMTP_FROM || config.EMAIL_FROM;
+  console.log('Email service initialized (SMTP)');
 }
 
 export async function sendEmail(options: {
@@ -32,8 +44,8 @@ export async function sendEmail(options: {
   html: string;
   text?: string;
 }): Promise<boolean> {
-  if (!transporter) {
-    console.warn(`Email not sent (SMTP not configured): ${options.subject} to ${options.to}`);
+  if (!resend && !transporter) {
+    console.warn(`Email not sent (no provider configured): ${options.subject} to ${options.to}`);
     if (config.isDev) {
       console.log('Email content:', options.html);
     }
@@ -41,13 +53,23 @@ export async function sendEmail(options: {
   }
 
   try {
-    await transporter.sendMail({
-      from: config.SMTP_FROM,
-      to: options.to,
-      subject: options.subject,
-      html: options.html,
-      text: options.text,
-    });
+    if (resend) {
+      await resend.emails.send({
+        from: emailFrom || 'noreply@example.com',
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        text: options.text,
+      });
+    } else if (transporter) {
+      await transporter.sendMail({
+        from: emailFrom,
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        text: options.text,
+      });
+    }
     return true;
   } catch (error) {
     console.error('Failed to send email:', error);
