@@ -18,7 +18,7 @@ import { getClientByClientId } from '../services/client.service.js';
 import { getDb } from '../db/index.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
-import { authRateLimit } from '../middleware/rate-limit.middleware.js';
+import { authRateLimit, emailRateLimit } from '../middleware/rate-limit.middleware.js';
 import { config } from '../config.js';
 
 function renderErrorPage(
@@ -149,7 +149,7 @@ export function createInteractionRoutes(provider: Provider): Router {
     }
   });
 
-  router.post('/:uid/login', authRateLimit, formParser, async (req: Request, res: Response) => {
+  router.post('/:uid/login', authRateLimit, emailRateLimit, formParser, async (req: Request, res: Response) => {
     try {
       const { email, password, totpCode } = req.body;
       const ipAddress = getClientIp(req);
@@ -298,6 +298,8 @@ export function createInteractionRoutes(provider: Provider): Router {
         const recoveryValid = !totpValid && verifyRecoveryCode(user, totpCode);
 
         if (!totpValid && !recoveryValid) {
+          recordFailedLogin(user);
+
           recordLoginEvent({
             userId: user.id,
             clientId,
@@ -306,6 +308,15 @@ export function createInteractionRoutes(provider: Provider): Router {
             ipAddress: ipAddress || undefined,
             userAgent: userAgent || undefined,
           });
+
+          createAuditLog({
+            userId: user.id,
+            action: 'user.login_failed',
+            details: { reason: 'invalid_totp', clientId },
+            ipAddress: ipAddress || undefined,
+            userAgent: userAgent || undefined,
+          });
+
           renderError('Invalid two-factor code', true);
           return;
         }

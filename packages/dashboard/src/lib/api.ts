@@ -376,12 +376,12 @@ export const api = {
         }),
 
       getTurnstile: () =>
-        request<{ enabled: boolean; siteKey: string; secretKey: string }>(
+        request<{ enabled: boolean; siteKey: string; hasSecretKey: boolean }>(
           '/admin/settings/turnstile'
         ),
 
       updateTurnstile: (siteKey: string, secretKey: string) =>
-        request<{ enabled: boolean; siteKey: string; secretKey: string }>(
+        request<{ enabled: boolean; siteKey: string; hasSecretKey: boolean }>(
           '/admin/settings/turnstile',
           {
             method: 'PUT',
