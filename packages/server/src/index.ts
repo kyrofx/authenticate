@@ -16,7 +16,8 @@ import { cleanupExpiredTokens } from './services/password-reset.service.js';
 import { initEmailService } from './services/email.service.js';
 import { initGeoIp } from './services/analytics.service.js';
 import { globalRateLimit } from './middleware/rate-limit.middleware.js';
-import { cleanupOldAuditLogs } from './services/audit.service.js';
+import { cleanupOldAuditLogs, createAuditLog } from './services/audit.service.js';
+import { getUserByVerificationToken, verifyEmail } from './services/user.service.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
@@ -201,6 +202,32 @@ async function main() {
       }
     }
     res.render('register', { inviteCode: code || null, invite });
+  });
+
+  // Handle email verification links directly
+  app.get('/verify-email', (req, res) => {
+    const token = req.query.token as string;
+    if (!token) {
+      res.redirect('/login');
+      return;
+    }
+    try {
+      const user = getUserByVerificationToken(token);
+      if (!user) {
+        res.redirect('/login?verified=0');
+        return;
+      }
+      verifyEmail(user.id);
+      createAuditLog({
+        userId: user.id,
+        action: 'user.email_verify',
+        ipAddress: req.ip || undefined,
+        userAgent: req.get('user-agent') || undefined,
+      });
+      res.redirect('/login?verified=1');
+    } catch {
+      res.redirect('/login?verified=0');
+    }
   });
 
   // SPA fallback for portal and dashboard routes

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Input, Card, CardContent } from '@/components/ui';
 import { useAuthStore } from '@/stores/auth.store';
 import { ApiError } from '@/lib/api';
@@ -7,6 +7,8 @@ import logo from '@/assets/logo.png';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const verified = searchParams.get('verified');
   const { login } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,6 +53,18 @@ export function LoginPage() {
           <p className="text-fg-muted text-center text-sm mb-6">
             Sign in to Aegis
           </p>
+
+          {verified === '1' && (
+            <div className="bg-accent-muted border border-accent text-accent px-4 py-3 rounded-sm text-sm mb-4">
+              Email verified successfully. You can now sign in.
+            </div>
+          )}
+
+          {verified === '0' && (
+            <div className="bg-error-muted border border-error text-error px-4 py-3 rounded-sm text-sm mb-4">
+              Email verification failed. The link may be invalid or expired.
+            </div>
+          )}
 
           {error && (
             <div className="bg-error-muted border border-error text-error px-4 py-3 rounded-sm text-sm mb-4">
