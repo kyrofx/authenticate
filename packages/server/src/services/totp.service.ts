@@ -1,11 +1,36 @@
 import * as OTPAuth from 'otpauth';
 import QRCode from 'qrcode';
+import crypto from 'crypto';
 import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
+import { encrypt, decryptIfEncrypted } from '../utils/crypto.js';
 import type { User } from '../types/index.js';
 
 const ISSUER = 'Aegis';
 const RECOVERY_CODE_COUNT = 10;
+
+const pendingTotpSecrets = new Map<string, { secret: string; expiresAt: number }>();
+
+export function storePendingTotpSecret(userId: string, secret: string): void {
+  pendingTotpSecrets.set(userId, {
+    secret,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+  });
+}
+
+export function getPendingTotpSecret(userId: string): string | null {
+  const pending = pendingTotpSecrets.get(userId);
+  if (!pending) return null;
+  if (Date.now() > pending.expiresAt) {
+    pendingTotpSecrets.delete(userId);
+    return null;
+  }
+  return pending.secret;
+}
+
+export function clearPendingTotpSecret(userId: string): void {
+  pendingTotpSecrets.delete(userId);
+}
 
 export function generateTotpSecret(user: User): {
   secret: string;
@@ -50,6 +75,11 @@ export function verifyTotp(secret: string, token: string): boolean {
   return delta !== null;
 }
 
+function hashRecoveryCode(code: string): string {
+  const normalized = code.toUpperCase().replace(/[-\s]/g, '');
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+
 export function generateRecoveryCodes(): string[] {
   const codes: string[] = [];
   for (let i = 0; i < RECOVERY_CODE_COUNT; i++) {
@@ -68,6 +98,9 @@ export function enableTotp(
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
 
+  const encryptedSecret = encrypt(secret);
+  const hashedCodes = recoveryCodes.map(hashRecoveryCode);
+
   db.prepare(`
     UPDATE users SET
       totp_secret = ?,
@@ -75,7 +108,7 @@ export function enableTotp(
       recovery_codes = ?,
       updated_at = ?
     WHERE id = ?
-  `).run(secret, JSON.stringify(recoveryCodes), now, userId);
+  `).run(encryptedSecret, JSON.stringify(hashedCodes), now, userId);
 }
 
 export function disableTotp(userId: string): void {
@@ -92,14 +125,29 @@ export function disableTotp(userId: string): void {
   `).run(now, userId);
 }
 
+export function getDecryptedTotpSecret(user: User): string | null {
+  if (!user.totp_secret) return null;
+  return decryptIfEncrypted(user.totp_secret);
+}
+
 export function verifyRecoveryCode(user: User, code: string): boolean {
   if (!user.recovery_codes) return false;
 
   const codes: string[] = JSON.parse(user.recovery_codes);
-  const normalizedCode = code.toUpperCase().replace(/\s/g, '');
-  const index = codes.findIndex(
-    (c) => c.replace(/-/g, '') === normalizedCode.replace(/-/g, '')
-  );
+  const inputHash = hashRecoveryCode(code);
+
+  // Support both old plaintext codes and new hashed codes
+  const isHashed = codes.length > 0 && /^[0-9a-f]{64}$/.test(codes[0]);
+
+  let index: number;
+  if (isHashed) {
+    index = codes.findIndex((c) => c === inputHash);
+  } else {
+    const normalizedCode = code.toUpperCase().replace(/\s/g, '');
+    index = codes.findIndex(
+      (c) => c.replace(/-/g, '') === normalizedCode.replace(/-/g, '')
+    );
+  }
 
   if (index === -1) return false;
 
@@ -120,6 +168,7 @@ export function verifyRecoveryCode(user: User, code: string): boolean {
 
 export function regenerateRecoveryCodes(userId: string): string[] {
   const codes = generateRecoveryCodes();
+  const hashedCodes = codes.map(hashRecoveryCode);
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
 
@@ -128,7 +177,7 @@ export function regenerateRecoveryCodes(userId: string): string[] {
       recovery_codes = ?,
       updated_at = ?
     WHERE id = ?
-  `).run(JSON.stringify(codes), now, userId);
+  `).run(JSON.stringify(hashedCodes), now, userId);
 
   return codes;
 }

@@ -47,9 +47,9 @@ async function seed() {
 
   const passwordHash = await argon2.hash(adminPassword, {
     type: argon2.argon2id,
-    memoryCost: 19456,
-    timeCost: 2,
-    parallelism: 1,
+    memoryCost: 65536,
+    timeCost: 3,
+    parallelism: 4,
   });
 
   const userId = nanoid();
@@ -64,7 +64,7 @@ async function seed() {
   console.log('');
   console.log('Login credentials:');
   console.log(`  Email: ${adminEmail}`);
-  console.log(`  Password: ${adminPassword}`);
+  console.log(`  Password: ${'*'.repeat(adminPassword.length)}`);
   console.log('');
   console.log('IMPORTANT: Change this password after first login!');
 
@@ -95,7 +95,7 @@ async function seed() {
 
   console.log('Demo OAuth client created:');
   console.log(`  Client ID: ${clientId}`);
-  console.log(`  Client Secret: ${clientSecret}`);
+  console.log(`  Client Secret: ${clientSecret.slice(0, 8)}${'*'.repeat(clientSecret.length - 8)}`);
 
   closeDb();
 }

@@ -1,4 +1,5 @@
 import { getDb } from '../db/index.js';
+import { decryptIfEncrypted } from '../utils/crypto.js';
 import type { OAuthClient } from '../types/index.js';
 import type { ClientMetadata, ResponseType } from 'oidc-provider';
 
@@ -13,7 +14,9 @@ export function findClient(clientId: string): ClientMetadata | undefined {
 
   const metadata: ClientMetadata = {
     client_id: client.client_id,
-    client_secret: client.client_secret || undefined,
+    client_secret: client.client_secret
+      ? decryptIfEncrypted(client.client_secret)
+      : undefined,
     redirect_uris: JSON.parse(client.redirect_uris) as string[],
     grant_types: JSON.parse(client.grant_types) as string[],
     response_types: JSON.parse(client.response_types) as ResponseType[],

@@ -9,7 +9,7 @@ import {
   isUserLocked,
   getLockoutRemaining,
 } from '../services/user.service.js';
-import { verifyTotp, verifyRecoveryCode } from '../services/totp.service.js';
+import { verifyTotp, verifyRecoveryCode, getDecryptedTotpSecret } from '../services/totp.service.js';
 import { createAuditLog } from '../services/audit.service.js';
 import { recordLoginEvent } from '../services/analytics.service.js';
 import { sendLockoutNotificationEmail } from '../services/email.service.js';
@@ -18,6 +18,8 @@ import { getClientByClientId } from '../services/client.service.js';
 import { getDb } from '../db/index.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
+import { authRateLimit } from '../middleware/rate-limit.middleware.js';
+import { config } from '../config.js';
 
 function renderErrorPage(
   res: Response,
@@ -37,6 +39,7 @@ function renderErrorPage(
 }
 
 function debugInteractionCookie(req: Request) {
+  if (!config.isDev) return;
   const raw = req.cookies?._interaction_v2 || req.cookies?._interaction;
   if (!raw) {
     console.error('[debug] _interaction cookie not in req.cookies');
@@ -146,7 +149,7 @@ export function createInteractionRoutes(provider: Provider): Router {
     }
   });
 
-  router.post('/:uid/login', formParser, async (req: Request, res: Response) => {
+  router.post('/:uid/login', authRateLimit, formParser, async (req: Request, res: Response) => {
     try {
       const { email, password, totpCode } = req.body;
       const ipAddress = getClientIp(req);
@@ -290,7 +293,8 @@ export function createInteractionRoutes(provider: Provider): Router {
           return;
         }
 
-        const totpValid = verifyTotp(user.totp_secret, totpCode);
+        const decryptedSecret = getDecryptedTotpSecret(user);
+        const totpValid = decryptedSecret ? verifyTotp(decryptedSecret, totpCode) : false;
         const recoveryValid = !totpValid && verifyRecoveryCode(user, totpCode);
 
         if (!totpValid && !recoveryValid) {

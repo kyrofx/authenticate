@@ -16,6 +16,7 @@ import { cleanupExpiredTokens } from './services/password-reset.service.js';
 import { initEmailService } from './services/email.service.js';
 import { initGeoIp } from './services/analytics.service.js';
 import { globalRateLimit } from './middleware/rate-limit.middleware.js';
+import { cleanupOldAuditLogs } from './services/audit.service.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
@@ -98,9 +99,10 @@ async function main() {
             return;
           }
 
-          // Some browser contexts (sandboxed/opaque origins) send Origin: null.
+          // Reject Origin: null — it can be forged via sandboxed iframes/file URIs.
           if (origin === 'null') {
-            callback(null, true);
+            console.warn('CORS rejected Origin: null');
+            callback(null, false);
             return;
           }
 
@@ -122,6 +124,17 @@ async function main() {
   );
 
   app.use(cookieParser());
+
+  // Compatibility alias: some clients are hardcoded to /userinfo while oidc-provider
+  // serves UserInfo at /me by default.
+  app.use((req, _res, next) => {
+    if (req.path === '/userinfo') {
+      const queryIndex = req.url.indexOf('?');
+      const query = queryIndex >= 0 ? req.url.slice(queryIndex) : '';
+      req.url = `/me${query}`;
+    }
+    next();
+  });
 
   // Authentication/OIDC endpoints must never be cached by intermediaries.
   app.use((req, res, next) => {
@@ -160,7 +173,7 @@ async function main() {
   // Body parsers scoped to routes that need them.
   // oidc-provider handles its own body parsing; upstream parsers break
   // interaction cookie / session lookup (causes SessionNotFound).
-  const jsonParser = express.json();
+  const jsonParser = express.json({ limit: '100kb' });
   const formParser = express.urlencoded({ extended: true });
 
   app.get('/health', (req, res) => {
@@ -203,7 +216,8 @@ async function main() {
     const payloads = cleanupExpiredPayloads();
     const sessions = cleanupExpiredSessions();
     const tokens = cleanupExpiredTokens();
-    console.log(`Cleaned up: ${payloads} payloads, ${sessions} sessions, ${tokens} tokens`);
+    const auditLogs = cleanupOldAuditLogs();
+    console.log(`Cleaned up: ${payloads} payloads, ${sessions} sessions, ${tokens} tokens, ${auditLogs} audit logs`);
   });
 
   app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {

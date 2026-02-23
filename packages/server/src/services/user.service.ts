@@ -5,9 +5,9 @@ import type { User, PublicUser } from '../types/index.js';
 
 const ARGON2_OPTIONS: argon2.Options = {
   type: argon2.argon2id,
-  memoryCost: 19456,
-  timeCost: 2,
-  parallelism: 1,
+  memoryCost: 65536,
+  timeCost: 3,
+  parallelism: 4,
 };
 
 const LOCKOUT_THRESHOLDS = [

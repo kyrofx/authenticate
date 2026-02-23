@@ -79,16 +79,23 @@ const backgroundUpload = multer({
       cb(null, backgroundsDir);
     },
     filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname) || '.png';
+      const allowedExtensions: Record<string, string> = {
+        'image/jpeg': '.jpg',
+        'image/png': '.png',
+        'image/gif': '.gif',
+        'image/webp': '.webp',
+      };
+      const ext = allowedExtensions[file.mimetype] || '.png';
       cb(null, `${req.params.id}-${Date.now()}${ext}`);
     },
   }),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    if (allowedMimes.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files are allowed'));
+      cb(new Error('Only JPEG, PNG, GIF, and WebP images are allowed'));
     }
   },
 });
@@ -104,9 +111,14 @@ const paginationSchema = z.object({
   search: z.string().optional(),
 });
 
+const passwordSchema = z.string().min(8).max(128).refine(
+  (pw) => /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /[0-9]/.test(pw),
+  { message: 'Password must contain at least one uppercase letter, one lowercase letter, and one digit' }
+);
+
 const createUserSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8).max(128),
+  password: passwordSchema,
   isAdmin: z.boolean().optional().default(false),
   emailVerified: z.boolean().optional().default(true),
 });
@@ -829,12 +841,15 @@ const updateProfileSchema = z.object({
   display_name: z.string().max(100).optional(),
   first_name: z.string().max(50).optional(),
   last_name: z.string().max(50).optional(),
-  avatar_url: z.string().url().optional(),
+  avatar_url: z.string().url().refine((u) => u.startsWith('https://'), { message: 'Avatar URL must use HTTPS' }).optional(),
   bio: z.string().max(500).optional(),
   phone: z.string().max(20).optional(),
   locale: z.string().max(10).optional(),
   timezone: z.string().max(50).optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.unknown()).optional().refine(
+    (val) => !val || JSON.stringify(val).length <= 16384,
+    { message: 'Metadata must be under 16KB' }
+  ),
 });
 
 router.patch('/users/:id/profile', (req: Request, res: Response) => {

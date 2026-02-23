@@ -28,9 +28,14 @@ import {
   generateRecoveryCodes,
   verifyRecoveryCode,
   regenerateRecoveryCodes,
+  storePendingTotpSecret,
+  getPendingTotpSecret,
+  clearPendingTotpSecret,
+  getDecryptedTotpSecret,
 } from '../services/totp.service.js';
 import {
   createSession,
+  invalidateSession,
   invalidateSessionByToken,
   invalidateAllUserSessions,
   getUserSessions,
@@ -58,9 +63,19 @@ import { config } from '../config.js';
 
 const router = Router();
 
+const passwordSchema = z.string().min(8).max(128).refine(
+  (pw) => {
+    const hasUpper = /[A-Z]/.test(pw);
+    const hasLower = /[a-z]/.test(pw);
+    const hasDigit = /[0-9]/.test(pw);
+    return hasUpper && hasLower && hasDigit;
+  },
+  { message: 'Password must contain at least one uppercase letter, one lowercase letter, and one digit' }
+);
+
 const registerSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8).max(128),
+  password: passwordSchema,
   inviteCode: z.string().optional(),
   username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   displayName: z.string().max(100).optional(),
@@ -80,12 +95,12 @@ const passwordResetRequestSchema = z.object({
 
 const passwordResetSchema = z.object({
   token: z.string(),
-  password: z.string().min(8).max(128),
+  password: passwordSchema,
 });
 
 const changePasswordSchema = z.object({
   currentPassword: z.string(),
-  newPassword: z.string().min(8).max(128),
+  newPassword: passwordSchema,
 });
 
 const totpSetupSchema = z.object({
@@ -337,7 +352,8 @@ router.post('/login', authRateLimit, async (req: Request, res: Response) => {
         return;
       }
 
-      const totpValid = verifyTotp(user.totp_secret, data.totpCode);
+      const decryptedSecret = getDecryptedTotpSecret(user);
+      const totpValid = decryptedSecret ? verifyTotp(decryptedSecret, data.totpCode) : false;
       const recoveryValid = !totpValid && verifyRecoveryCode(user, data.totpCode);
 
       if (!totpValid && !recoveryValid) {
@@ -546,7 +562,7 @@ router.get('/sessions', authMiddleware, (req: Request, res: Response) => {
 });
 
 router.delete('/sessions/:id', authMiddleware, (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = req.params.id as string;
 
   const sessions = getUserSessions(req.user!.id);
   const session = sessions.find((s) => s.id === id);
@@ -556,7 +572,6 @@ router.delete('/sessions/:id', authMiddleware, (req: Request, res: Response) => 
     return;
   }
 
-  const { invalidateSession } = require('../services/session.service.js');
   invalidateSession(id);
 
   res.json({ message: 'Session revoked' });
@@ -573,6 +588,8 @@ router.post('/totp/setup', authMiddleware, async (req: Request, res: Response) =
 
     const { secret, uri } = generateTotpSecret(user);
     const qrCode = await generateQrCode(uri);
+
+    storePendingTotpSecret(user.id, secret);
 
     res.json({ secret, qrCode });
   } catch (error) {
@@ -591,9 +608,9 @@ router.post('/totp/enable', authMiddleware, async (req: Request, res: Response) 
       return;
     }
 
-    const secret = req.body.secret as string;
+    const secret = getPendingTotpSecret(user.id);
     if (!secret) {
-      res.status(400).json({ error: 'Secret required' });
+      res.status(400).json({ error: 'No pending TOTP setup. Please start setup again.' });
       return;
     }
 
@@ -605,6 +622,7 @@ router.post('/totp/enable', authMiddleware, async (req: Request, res: Response) 
 
     const recoveryCodes = generateRecoveryCodes();
     enableTotp(user.id, secret, recoveryCodes);
+    clearPendingTotpSecret(user.id);
 
     createAuditLog({
       userId: user.id,
@@ -635,7 +653,8 @@ router.post('/totp/disable', authMiddleware, async (req: Request, res: Response)
       return;
     }
 
-    const valid = verifyTotp(user.totp_secret, data.code);
+    const decryptedSecret = getDecryptedTotpSecret(user);
+    const valid = decryptedSecret ? verifyTotp(decryptedSecret, data.code) : false;
     if (!valid) {
       res.status(400).json({ error: 'Invalid TOTP code' });
       return;
@@ -672,7 +691,8 @@ router.post('/totp/recovery-codes/regenerate', authMiddleware, async (req: Reque
       return;
     }
 
-    const valid = verifyTotp(user.totp_secret, data.code);
+    const decryptedSecret = getDecryptedTotpSecret(user);
+    const valid = decryptedSecret ? verifyTotp(decryptedSecret, data.code) : false;
     if (!valid) {
       res.status(400).json({ error: 'Invalid TOTP code' });
       return;

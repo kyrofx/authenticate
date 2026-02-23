@@ -36,7 +36,7 @@ export const globalRateLimit = rateLimit({
 export const authRateLimit = rateLimit({
   windowMs: config.RATE_LIMIT_WINDOW_MS,
   max: config.AUTH_RATE_LIMIT_MAX,
-  standardHeaders: true,
+  standardHeaders: false,
   legacyHeaders: false,
   handler: rateLimitHandler('Too many authentication attempts, please try again later.'),
   keyGenerator: (req) => {
@@ -53,7 +53,7 @@ export const authRateLimit = rateLimit({
 export const strictRateLimit = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
-  standardHeaders: true,
+  standardHeaders: false,
   legacyHeaders: false,
   handler: rateLimitHandler('Too many attempts, please try again in an hour.'),
   keyGenerator: (req) => {

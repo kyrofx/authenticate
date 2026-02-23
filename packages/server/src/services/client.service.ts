@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
+import { encrypt } from '../utils/crypto.js';
 import type { OAuthClient, PublicOAuthClient } from '../types/index.js';
 
 export function toPublicClient(client: OAuthClient): PublicOAuthClient {
@@ -45,6 +46,7 @@ export function createClient(input: CreateClientInput): {
   const id = nanoid();
   const clientId = nanoid(32);
   const clientSecret = nanoid(48);
+  const encryptedSecret = encrypt(clientSecret);
 
   db.prepare(`
     INSERT INTO oauth_clients (
@@ -56,7 +58,7 @@ export function createClient(input: CreateClientInput): {
   `).run(
     id,
     clientId,
-    clientSecret,
+    encryptedSecret,
     input.name,
     input.description || null,
     input.logoUri || null,
@@ -186,10 +188,11 @@ export function rotateClientSecret(id: string): {
 
   const now = Math.floor(Date.now() / 1000);
   const clientSecret = nanoid(48);
+  const encryptedSecret = encrypt(clientSecret);
 
   db.prepare(
     'UPDATE oauth_clients SET client_secret = ?, updated_at = ? WHERE id = ?'
-  ).run(clientSecret, now, id);
+  ).run(encryptedSecret, now, id);
 
   const updatedClient = getClientById(id)!;
 

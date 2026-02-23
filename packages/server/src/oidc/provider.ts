@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { SQLiteAdapter } from './adapter.js';
 import { findClient } from './client-adapter.js';
 import { getUserById } from '../services/user.service.js';
+import { escapeHtml } from '../utils/crypto.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -86,7 +87,15 @@ export async function createOidcProvider(): Promise<Provider> {
       };
     },
 
-    clientBasedCORS: () => true,
+    clientBasedCORS: (_ctx, _origin, client) => {
+      const redirectUris: string[] = client.redirectUris || [];
+      const allowedOrigins = new Set<string>();
+      for (const uri of redirectUris) {
+        try { allowedOrigins.add(new URL(uri).origin); } catch {}
+      }
+      const origin = _ctx.get('Origin') || '';
+      return allowedOrigins.has(origin);
+    },
 
     claims: {
       openid: ['sub'],
@@ -352,8 +361,8 @@ export async function createOidcProvider(): Promise<Provider> {
           <body>
             <div class="error-container">
               <h1>Authentication Error</h1>
-              <p>${out.error_description || 'An error occurred during authentication.'}</p>
-              <code>${out.error}</code>
+              <p>${escapeHtml(out.error_description || 'An error occurred during authentication.')}</p>
+              <code>${escapeHtml(out.error || '')}</code>
             </div>
           </body>
         </html>
