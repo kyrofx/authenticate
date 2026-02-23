@@ -39,6 +39,7 @@ export function ClientsPage() {
     name: '',
     description: '',
     redirectUrisText: '',
+    postLogoutRedirectUrisText: '',
     scope: 'openid profile email',
     requirePkce: true,
     isFirstParty: false,
@@ -119,6 +120,10 @@ export function ClientsPage() {
         name: clientSettings.name,
         description: clientSettings.description,
         redirectUris: clientSettings.redirectUrisText
+          .split('\n')
+          .map((uri) => uri.trim())
+          .filter(Boolean),
+        postLogoutRedirectUris: clientSettings.postLogoutRedirectUrisText
           .split('\n')
           .map((uri) => uri.trim())
           .filter(Boolean),
@@ -290,6 +295,7 @@ export function ClientsPage() {
                         name: client.name,
                         description: client.description || '',
                         redirectUrisText: client.redirect_uris.join('\n'),
+                        postLogoutRedirectUrisText: (client.post_logout_redirect_uris || []).join('\n'),
                         scope: client.scope,
                         requirePkce: client.require_pkce,
                         isFirstParty: client.is_first_party,
@@ -492,6 +498,17 @@ export function ClientsPage() {
                 onChange={(e) =>
                   setClientSettings((s) => ({ ...s, redirectUrisText: e.target.value }))
                 }
+              />
+            </div>
+            <div>
+              <label className="block text-sm text-fg-muted mb-2">Post-Logout Redirect URIs (one per line)</label>
+              <textarea
+                className="w-full min-h-16 bg-bg-base border border-border-default rounded px-3 py-2 text-sm"
+                value={clientSettings.postLogoutRedirectUrisText}
+                onChange={(e) =>
+                  setClientSettings((s) => ({ ...s, postLogoutRedirectUrisText: e.target.value }))
+                }
+                placeholder="https://example.com"
               />
             </div>
             <Input

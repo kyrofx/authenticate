@@ -12,6 +12,7 @@ export function toPublicClient(client: OAuthClient): PublicOAuthClient {
     logo_uri: client.logo_uri,
     login_background_uri: client.login_background_uri,
     redirect_uris: JSON.parse(client.redirect_uris),
+    post_logout_redirect_uris: client.post_logout_redirect_uris ? JSON.parse(client.post_logout_redirect_uris) : [],
     grant_types: JSON.parse(client.grant_types),
     scope: client.scope,
     require_pkce: Boolean(client.require_pkce),

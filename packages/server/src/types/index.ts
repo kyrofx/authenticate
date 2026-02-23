@@ -244,6 +244,7 @@ export interface PublicOAuthClient {
   logo_uri: string | null;
   login_background_uri: string | null;
   redirect_uris: string[];
+  post_logout_redirect_uris: string[];
   grant_types: string[];
   scope: string;
   require_pkce: boolean;

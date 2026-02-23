@@ -215,6 +215,7 @@ export const api = {
         name: string;
         description?: string;
         redirectUris: string[];
+        postLogoutRedirectUris?: string[];
         scope?: string;
         requirePkce?: boolean;
         isFirstParty?: boolean;
@@ -230,6 +231,7 @@ export const api = {
           name: string;
           description: string;
           redirectUris: string[];
+          postLogoutRedirectUris: string[];
           scope: string;
           requirePkce: boolean;
           isFirstParty: boolean;
