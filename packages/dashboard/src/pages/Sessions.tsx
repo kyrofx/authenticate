@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Monitor, Trash2 } from 'lucide-react';
+import { Monitor, Trash2, LogOut } from 'lucide-react';
 import {
   Button,
   Card,
@@ -26,6 +26,15 @@ export function SessionsPage() {
     },
   });
 
+  const revokeAllMutation = useMutation({
+    mutationFn: () => api.auth.revokeAllOtherSessions(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    },
+  });
+
+  const otherSessionCount = sessions?.filter((s) => !s.isCurrent).length || 0;
+
   return (
     <div className="space-y-8">
       <div>
@@ -35,18 +44,31 @@ export function SessionsPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-bg-subtle rounded-sm">
-              <Monitor className="h-5 w-5 text-fg-muted" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-bg-subtle rounded-sm">
+                <Monitor className="h-5 w-5 text-fg-muted" />
+              </div>
+              <div>
+                <CardTitle className="text-base">Active Sessions</CardTitle>
+                <CardDescription>
+                  {sessions?.length === 1
+                    ? 'You have 1 active session'
+                    : `You have ${sessions?.length || 0} active sessions`}
+                </CardDescription>
+              </div>
             </div>
-            <div>
-              <CardTitle className="text-base">Active Sessions</CardTitle>
-              <CardDescription>
-                {sessions?.length === 1
-                  ? 'You have 1 active session'
-                  : `You have ${sessions?.length || 0} active sessions`}
-              </CardDescription>
-            </div>
+            {otherSessionCount > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => revokeAllMutation.mutate()}
+                isLoading={revokeAllMutation.isPending}
+              >
+                <LogOut className="h-4 w-4 mr-1.5" />
+                Revoke all other sessions
+              </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent>

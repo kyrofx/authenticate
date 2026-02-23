@@ -93,6 +93,12 @@ export function invalidateAllUserSessions(userId: string): void {
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
 }
 
+export function invalidateOtherSessions(userId: string, currentSessionId: string): number {
+  const db = getDb();
+  const result = db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(userId, currentSessionId);
+  return result.changes;
+}
+
 export function getUserSessions(userId: string): Session[] {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);

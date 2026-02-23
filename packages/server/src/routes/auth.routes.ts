@@ -1,5 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 import {
   createUser,
   getUserByEmail,
@@ -38,6 +41,7 @@ import {
   invalidateSession,
   invalidateSessionByToken,
   invalidateAllUserSessions,
+  invalidateOtherSessions,
   getUserSessions,
 } from '../services/session.service.js';
 import {
@@ -62,6 +66,37 @@ import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
 
 const router = Router();
+
+const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
+const avatarsDir = path.resolve(dataDir, 'uploads/avatars');
+
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      fs.mkdirSync(avatarsDir, { recursive: true });
+      cb(null, avatarsDir);
+    },
+    filename: (req, file, cb) => {
+      const allowedExtensions: Record<string, string> = {
+        'image/jpeg': '.jpg',
+        'image/png': '.png',
+        'image/gif': '.gif',
+        'image/webp': '.webp',
+      };
+      const ext = allowedExtensions[file.mimetype] || '.png';
+      cb(null, `${req.user!.id}-${Date.now()}${ext}`);
+    },
+  }),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    if (allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPEG, PNG, GIF, and WebP images are allowed'));
+    }
+  },
+});
 
 const passwordSchema = z.string().min(8).max(128).refine(
   (pw) => {
@@ -656,6 +691,87 @@ router.delete('/sessions/:id', authMiddleware, (req: Request, res: Response) => 
   invalidateSession(id);
 
   res.json({ message: 'Session revoked' });
+});
+
+router.delete('/sessions', authMiddleware, (req: Request, res: Response) => {
+  try {
+    const currentSessionId = req.session!.id;
+    const revoked = invalidateOtherSessions(req.user!.id, currentSessionId);
+
+    createAuditLog({
+      userId: req.user!.id,
+      action: 'user.sessions_revoke_all',
+      details: { revokedCount: revoked },
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ message: `Revoked ${revoked} session(s)`, revoked });
+  } catch (error) {
+    console.error('Revoke all sessions error:', error);
+    res.status(500).json({ error: 'Failed to revoke sessions' });
+  }
+});
+
+router.post('/avatar', authMiddleware, avatarUpload.single('file'), (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+
+    if (!req.file) {
+      res.status(400).json({ error: 'No file uploaded' });
+      return;
+    }
+
+    // Remove old avatar file if it exists
+    if (user.avatar_url) {
+      const oldPath = path.resolve(dataDir, user.avatar_url.replace(/^\//, ''));
+      if (fs.existsSync(oldPath)) {
+        fs.unlinkSync(oldPath);
+      }
+    }
+
+    const avatarUrl = `/uploads/avatars/${req.file.filename}`;
+    updateUserProfile(user.id, { avatar_url: avatarUrl });
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.avatar_upload',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ avatarUrl });
+  } catch (error) {
+    console.error('Avatar upload error:', error);
+    res.status(500).json({ error: 'Failed to upload avatar' });
+  }
+});
+
+router.delete('/avatar', authMiddleware, (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+
+    if (user.avatar_url) {
+      const filePath = path.resolve(dataDir, user.avatar_url.replace(/^\//, ''));
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    }
+
+    updateUserProfile(user.id, { avatar_url: '' });
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.avatar_remove',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({ message: 'Avatar removed' });
+  } catch (error) {
+    console.error('Avatar remove error:', error);
+    res.status(500).json({ error: 'Failed to remove avatar' });
+  }
 });
 
 router.post('/totp/setup', authMiddleware, async (req: Request, res: Response) => {

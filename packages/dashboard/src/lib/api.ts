@@ -78,6 +78,27 @@ export const api = {
     revokeSession: (id: string) =>
       request<void>(`/auth/sessions/${id}`, { method: 'DELETE' }),
 
+    revokeAllOtherSessions: () =>
+      request<{ message: string; revoked: number }>('/auth/sessions', { method: 'DELETE' }),
+
+    uploadAvatar: async (file: File) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await fetch(`${API_BASE}/auth/avatar`, {
+        method: 'POST',
+        body: formData,
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new ApiError(response.status, response.statusText, data);
+      }
+      return response.json() as Promise<{ avatarUrl: string }>;
+    },
+
+    removeAvatar: () =>
+      request<{ message: string }>('/auth/avatar', { method: 'DELETE' }),
+
     setupTotp: () =>
       request<{ secret: string; qrCode: string }>('/auth/totp/setup', {
         method: 'POST',

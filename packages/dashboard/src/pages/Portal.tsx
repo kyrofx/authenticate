@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Mail, CheckCircle, AlertCircle } from 'lucide-react';
+import { Mail, CheckCircle, AlertCircle, Camera, X } from 'lucide-react';
 import {
   Button,
   Input,
@@ -14,11 +14,57 @@ import { api, ApiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { formatDateTime } from '@/lib/utils';
 
+const LOCALE_OPTIONS = [
+  { value: 'en-US', label: 'English (US)' },
+  { value: 'en-GB', label: 'English (UK)' },
+  { value: 'fr-FR', label: 'French' },
+  { value: 'de-DE', label: 'German' },
+  { value: 'es-ES', label: 'Spanish' },
+  { value: 'pt-BR', label: 'Portuguese (Brazil)' },
+  { value: 'ja-JP', label: 'Japanese' },
+  { value: 'zh-CN', label: 'Chinese (Simplified)' },
+  { value: 'ko-KR', label: 'Korean' },
+  { value: 'it-IT', label: 'Italian' },
+  { value: 'nl-NL', label: 'Dutch' },
+  { value: 'ru-RU', label: 'Russian' },
+  { value: 'ar-SA', label: 'Arabic' },
+  { value: 'hi-IN', label: 'Hindi' },
+  { value: 'sv-SE', label: 'Swedish' },
+  { value: 'da-DK', label: 'Danish' },
+  { value: 'nb-NO', label: 'Norwegian' },
+  { value: 'fi-FI', label: 'Finnish' },
+  { value: 'pl-PL', label: 'Polish' },
+  { value: 'tr-TR', label: 'Turkish' },
+];
+
+function getGroupedTimezones(): Record<string, string[]> {
+  try {
+    const zones = (Intl as unknown as { supportedValuesOf(key: string): string[] }).supportedValuesOf('timeZone');
+    const grouped: Record<string, string[]> = {};
+    for (const tz of zones) {
+      const region = tz.split('/')[0];
+      if (!grouped[region]) grouped[region] = [];
+      grouped[region].push(tz);
+    }
+    return grouped;
+  } catch {
+    return {
+      America: ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'],
+      Europe: ['Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Moscow'],
+      Asia: ['Asia/Tokyo', 'Asia/Shanghai', 'Asia/Kolkata', 'Asia/Dubai'],
+      Pacific: ['Pacific/Auckland', 'Pacific/Honolulu'],
+      Australia: ['Australia/Sydney', 'Australia/Perth'],
+    };
+  }
+}
+
 export function PortalPage() {
   const { user, checkAuth } = useAuthStore();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const groupedTimezones = useMemo(() => getGroupedTimezones(), []);
 
   const [username, setUsername] = useState(user?.username || '');
   const [displayName, setDisplayName] = useState(user?.displayName || '');
@@ -81,6 +127,44 @@ export function PortalPage() {
     },
   });
 
+  const uploadAvatarMutation = useMutation({
+    mutationFn: (file: File) => api.auth.uploadAvatar(file),
+    onSuccess: () => {
+      checkAuth();
+      setSuccess('Avatar updated');
+      setTimeout(() => setSuccess(''), 3000);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        const data = err.data as { error?: string } | undefined;
+        setError(data?.error || 'Failed to upload avatar');
+      }
+    },
+  });
+
+  const removeAvatarMutation = useMutation({
+    mutationFn: () => api.auth.removeAvatar(),
+    onSuccess: () => {
+      checkAuth();
+      setSuccess('Avatar removed');
+      setTimeout(() => setSuccess(''), 3000);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        const data = err.data as { error?: string } | undefined;
+        setError(data?.error || 'Failed to remove avatar');
+      }
+    },
+  });
+
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      uploadAvatarMutation.mutate(file);
+    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
   return (
     <div className="space-y-8">
       <div>
@@ -104,8 +188,37 @@ export function PortalPage() {
         <Card>
           <CardHeader>
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-sm bg-accent-muted flex items-center justify-center text-accent text-2xl font-medium">
-                {user?.email?.[0]?.toUpperCase() || '?'}
+              <div className="relative group">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={handleAvatarChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-16 h-16 rounded-sm bg-accent-muted flex items-center justify-center text-accent text-2xl font-medium overflow-hidden relative"
+                >
+                  {user?.avatarUrl ? (
+                    <img src={user.avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
+                  ) : (
+                    user?.email?.[0]?.toUpperCase() || '?'
+                  )}
+                  <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                    <Camera className="h-5 w-5 text-white" />
+                  </div>
+                </button>
+                {user?.avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => removeAvatarMutation.mutate()}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-error rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <X className="h-3 w-3 text-white" />
+                  </button>
+                )}
               </div>
               <div>
                 <CardTitle>{user?.displayName || user?.email}</CardTitle>
@@ -209,23 +322,46 @@ export function PortalPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <Input
                     label="Phone"
+                    type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+1 (555) 000-0000"
                   />
-                  <Input
-                    label="Locale"
-                    value={locale}
-                    onChange={(e) => setLocale(e.target.value)}
-                    placeholder="en-US"
-                  />
+                  <div>
+                    <label className="block text-sm font-medium mb-1.5">Locale</label>
+                    <select
+                      value={locale}
+                      onChange={(e) => setLocale(e.target.value)}
+                      className="w-full h-9 bg-bg-base border border-border-default rounded px-3 text-sm"
+                    >
+                      <option value="">Select locale</option>
+                      {LOCALE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label} ({opt.value})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <Input
-                  label="Timezone"
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  placeholder="America/New_York"
-                />
+                <div>
+                  <label className="block text-sm font-medium mb-1.5">Timezone</label>
+                  <select
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    className="w-full h-9 bg-bg-base border border-border-default rounded px-3 text-sm"
+                  >
+                    <option value="">Select timezone</option>
+                    {Object.entries(groupedTimezones).map(([region, zones]) => (
+                      <optgroup key={region} label={region}>
+                        {zones.map((tz) => (
+                          <option key={tz} value={tz}>
+                            {tz.replace(/_/g, ' ')}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <Button
                     type="button"
