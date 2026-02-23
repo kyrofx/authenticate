@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Search, Plus, MoreVertical, Shield, Ban, Trash2, Edit, Tags, User as UserIcon } from 'lucide-react';
 import {
@@ -108,6 +109,8 @@ export function UsersPage() {
   const total = data?.total || 0;
   const totalPages = Math.ceil(total / 20);
   const roles = rolesData?.roles || [];
+
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const openEditModal = (user: User) => {
     setSelectedUser(user);
@@ -267,57 +270,17 @@ export function UsersPage() {
                         {formatDate(user.created_at)}
                       </TableCell>
                       <TableCell>
-                        <div className="relative group">
-                          <button className="p-1 hover:bg-bg-subtle rounded-sm">
-                            <MoreVertical className="h-4 w-4 text-fg-muted" />
-                          </button>
-                          <div className="absolute right-0 top-full mt-1 w-48 bg-bg-elevated border border-border rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10">
-                            <button
-                              onClick={() => openEditModal(user)}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle"
-                            >
-                              <Edit className="h-4 w-4" />
-                              Edit Profile
-                            </button>
-                            <button
-                              onClick={() => openRolesModal(user)}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle"
-                            >
-                              <Tags className="h-4 w-4" />
-                              Manage Roles
-                            </button>
-                            <button
-                              onClick={() => updateMutation.mutate({
-                                id: user.id,
-                                data: { isAdmin: !user.is_admin },
-                              })}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle"
-                            >
-                              <Shield className="h-4 w-4" />
-                              {user.is_admin ? 'Remove Admin' : 'Make Admin'}
-                            </button>
-                            <button
-                              onClick={() => updateMutation.mutate({
-                                id: user.id,
-                                data: { isDisabled: !user.is_disabled },
-                              })}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle"
-                            >
-                              <Ban className="h-4 w-4" />
-                              {user.is_disabled ? 'Enable' : 'Disable'}
-                            </button>
-                            <button
-                              onClick={() => {
-                                setSelectedUser(user);
-                                setShowDeleteModal(true);
-                              }}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-error hover:bg-bg-subtle"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                              Delete
-                            </button>
-                          </div>
-                        </div>
+                        <UserRowMenu
+                          user={user}
+                          isOpen={openMenuId === user.id}
+                          onToggle={() => setOpenMenuId(openMenuId === user.id ? null : user.id)}
+                          onClose={() => setOpenMenuId(null)}
+                          onEditProfile={() => { setOpenMenuId(null); openEditModal(user); }}
+                          onManageRoles={() => { setOpenMenuId(null); openRolesModal(user); }}
+                          onToggleAdmin={() => { setOpenMenuId(null); updateMutation.mutate({ id: user.id, data: { isAdmin: !user.is_admin } }); }}
+                          onToggleDisabled={() => { setOpenMenuId(null); updateMutation.mutate({ id: user.id, data: { isDisabled: !user.is_disabled } }); }}
+                          onDelete={() => { setOpenMenuId(null); setSelectedUser(user); setShowDeleteModal(true); }}
+                        />
                       </TableCell>
                     </TableRow>
                   );
@@ -582,5 +545,85 @@ export function UsersPage() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+function UserRowMenu({
+  user,
+  isOpen,
+  onToggle,
+  onClose,
+  onEditProfile,
+  onManageRoles,
+  onToggleAdmin,
+  onToggleDisabled,
+  onDelete,
+}: {
+  user: User;
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onEditProfile: () => void;
+  onManageRoles: () => void;
+  onToggleAdmin: () => void;
+  onToggleDisabled: () => void;
+  onDelete: () => void;
+}) {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+
+  useEffect(() => {
+    if (isOpen && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      setPos({ top: rect.bottom + 4, left: rect.right - 192 });
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClick = (e: MouseEvent) => {
+      if (
+        menuRef.current && !menuRef.current.contains(e.target as Node) &&
+        btnRef.current && !btnRef.current.contains(e.target as Node)
+      ) {
+        onClose();
+      }
+    };
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [isOpen, onClose]);
+
+  return (
+    <>
+      <button ref={btnRef} onClick={onToggle} className="p-1 hover:bg-bg-subtle rounded-sm">
+        <MoreVertical className="h-4 w-4 text-fg-muted" />
+      </button>
+      {isOpen &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="fixed w-48 bg-bg-elevated border border-border rounded-md shadow-lg z-50"
+            style={{ top: pos.top, left: pos.left }}
+          >
+            <button onClick={onEditProfile} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle">
+              <Edit className="h-4 w-4" /> Edit Profile
+            </button>
+            <button onClick={onManageRoles} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle">
+              <Tags className="h-4 w-4" /> Manage Roles
+            </button>
+            <button onClick={onToggleAdmin} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle">
+              <Shield className="h-4 w-4" /> {user.is_admin ? 'Remove Admin' : 'Make Admin'}
+            </button>
+            <button onClick={onToggleDisabled} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle">
+              <Ban className="h-4 w-4" /> {user.is_disabled ? 'Enable' : 'Disable'}
+            </button>
+            <button onClick={onDelete} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-error hover:bg-bg-subtle">
+              <Trash2 className="h-4 w-4" /> Delete
+            </button>
+          </div>,
+          document.body
+        )}
+    </>
   );
 }

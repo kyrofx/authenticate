@@ -39,12 +39,12 @@ export function Modal({ isOpen, onClose, title, description, children, className
       />
       <div
         className={cn(
-          'relative z-50 w-full max-w-lg bg-bg-elevated border border-border rounded-lg shadow-lg',
+          'relative z-50 w-full max-w-lg max-h-[90vh] flex flex-col bg-bg-elevated border border-border rounded-lg shadow-lg',
           'animate-in fade-in-0 zoom-in-95 duration-200',
           className
         )}
       >
-        <div className="flex items-start justify-between p-6 pb-0">
+        <div className="flex items-start justify-between p-6 pb-0 shrink-0">
           <div>
             {title && (
               <h2 className="text-lg font-serif text-fg">{title}</h2>
@@ -60,7 +60,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-6 overflow-y-auto">{children}</div>
       </div>
     </div>,
     document.body
