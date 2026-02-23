@@ -27,6 +27,17 @@ export interface AuthUser {
   emailVerified: boolean;
   totpEnabled: boolean;
   isAdmin: boolean;
+  createdAt: number;
+  lastLoginAt: number | null;
+  username: string | null;
+  displayName: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  phone: string | null;
+  locale: string | null;
+  timezone: string | null;
 }
 
 export interface OAuthClient {

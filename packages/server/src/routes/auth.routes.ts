@@ -542,7 +542,89 @@ router.get('/me', authMiddleware, (req: Request, res: Response) => {
     isAdmin: Boolean(user.is_admin),
     createdAt: user.created_at,
     lastLoginAt: user.last_login_at,
+    username: user.username || null,
+    displayName: user.display_name || null,
+    firstName: user.first_name || null,
+    lastName: user.last_name || null,
+    avatarUrl: user.avatar_url || null,
+    bio: user.bio || null,
+    phone: user.phone || null,
+    locale: user.locale || null,
+    timezone: user.timezone || null,
   });
+});
+
+const profileUpdateSchema = z.object({
+  username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional().nullable(),
+  displayName: z.string().max(100).optional().nullable(),
+  firstName: z.string().max(50).optional().nullable(),
+  lastName: z.string().max(50).optional().nullable(),
+  bio: z.string().max(500).optional().nullable(),
+  phone: z.string().max(20).optional().nullable(),
+  locale: z.string().max(10).optional().nullable(),
+  timezone: z.string().max(50).optional().nullable(),
+});
+
+router.patch('/profile', authMiddleware, (req: Request, res: Response) => {
+  try {
+    const data = profileUpdateSchema.parse(req.body);
+    const user = req.user!;
+
+    const updated = updateUserProfile(user.id, {
+      username: data.username ?? undefined,
+      display_name: data.displayName ?? undefined,
+      first_name: data.firstName ?? undefined,
+      last_name: data.lastName ?? undefined,
+      bio: data.bio ?? undefined,
+      phone: data.phone ?? undefined,
+      locale: data.locale ?? undefined,
+      timezone: data.timezone ?? undefined,
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    createAuditLog({
+      userId: user.id,
+      action: 'user.profile_update',
+      ipAddress: getClientIp(req) || undefined,
+      userAgent: getUserAgent(req) || undefined,
+    });
+
+    res.json({
+      id: updated.id,
+      email: updated.email,
+      emailVerified: Boolean(updated.email_verified),
+      totpEnabled: Boolean(updated.totp_enabled),
+      isAdmin: Boolean(updated.is_admin),
+      createdAt: updated.created_at,
+      lastLoginAt: updated.last_login_at,
+      username: updated.username || null,
+      displayName: updated.display_name || null,
+      firstName: updated.first_name || null,
+      lastName: updated.last_name || null,
+      avatarUrl: updated.avatar_url || null,
+      bio: updated.bio || null,
+      phone: updated.phone || null,
+      locale: updated.locale || null,
+      timezone: updated.timezone || null,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    if (error instanceof Error && error.message === 'USERNAME_EXISTS') {
+      res.status(409).json({ error: 'Username already taken' });
+      return;
+    }
+
+    console.error('Profile update error:', error);
+    res.status(500).json({ error: 'Profile update failed' });
+  }
 });
 
 router.get('/sessions', authMiddleware, (req: Request, res: Response) => {

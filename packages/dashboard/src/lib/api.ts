@@ -94,6 +94,26 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ code }),
       }),
+
+    updateProfile: (data: {
+      username?: string | null;
+      displayName?: string | null;
+      firstName?: string | null;
+      lastName?: string | null;
+      bio?: string | null;
+      phone?: string | null;
+      locale?: string | null;
+      timezone?: string | null;
+    }) =>
+      request<import('../types').AuthUser>('/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+
+    resendVerification: () =>
+      request<{ message: string }>('/auth/resend-verification', {
+        method: 'POST',
+      }),
   },
 
   admin: {

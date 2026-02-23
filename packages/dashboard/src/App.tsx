@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/stores/auth.store';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
+import { PortalLayout } from '@/components/layout/PortalLayout';
 import { LoginPage } from '@/pages/Login';
 import { OverviewPage } from '@/pages/Overview';
 import { UsersPage } from '@/pages/Users';
@@ -11,8 +12,11 @@ import { ApiKeysPage } from '@/pages/ApiKeys';
 import { AnalyticsPage } from '@/pages/Analytics';
 import { AuditLogsPage } from '@/pages/AuditLogs';
 import { SettingsPage } from '@/pages/Settings';
+import { PortalPage } from '@/pages/Portal';
+import { SecurityPage } from '@/pages/Security';
+import { SessionsPage } from '@/pages/Sessions';
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function AdminRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, user } = useAuthStore();
   const location = useLocation();
 
@@ -29,21 +33,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!user?.isAdmin) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-serif mb-2">Access Denied</h1>
-          <p className="text-fg-muted">You need administrator privileges to access this dashboard.</p>
-        </div>
-      </div>
-    );
+    return <Navigate to="/" replace />;
   }
 
   return <>{children}</>;
 }
 
-function PublicRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading, user } = useAuthStore();
+function AuthRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuthStore();
   const location = useLocation();
 
   if (isLoading) {
@@ -54,7 +51,26 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (isAuthenticated && user?.isAdmin) {
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  return <>{children}</>;
+}
+
+function PublicRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuthStore();
+  const location = useLocation();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-fg-muted">Loading...</div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated) {
     const from = (location.state as { from?: Location })?.from?.pathname || '/';
     return <Navigate to={from} replace />;
   }
@@ -89,9 +105,21 @@ export default function App() {
       />
       <Route
         element={
-          <ProtectedRoute>
+          <AuthRoute>
+            <PortalLayout />
+          </AuthRoute>
+        }
+      >
+        <Route index element={<PortalPage />} />
+        <Route path="security" element={<SecurityPage />} />
+        <Route path="sessions" element={<SessionsPage />} />
+      </Route>
+      <Route
+        path="dashboard"
+        element={
+          <AdminRoute>
             <DashboardLayout />
-          </ProtectedRoute>
+          </AdminRoute>
         }
       >
         <Route index element={<OverviewPage />} />

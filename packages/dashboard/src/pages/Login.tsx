@@ -49,7 +49,7 @@ export function LoginPage() {
             <img src={logo} alt="Aegis by KyroNet" className="h-10" />
           </div>
           <p className="text-fg-muted text-center text-sm mb-6">
-            Sign in to manage your identity provider
+            Sign in to Aegis
           </p>
 
           {error && (

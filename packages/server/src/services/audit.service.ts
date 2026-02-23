@@ -13,6 +13,7 @@ export type AuditAction =
   | 'user.email_verify'
   | 'user.totp_enable'
   | 'user.totp_disable'
+  | 'user.profile_update'
   | 'user.lockout'
   | 'admin.user_create'
   | 'admin.user_update'

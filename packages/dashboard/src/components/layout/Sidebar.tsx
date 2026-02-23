@@ -9,23 +9,24 @@ import {
   LogOut,
   Mail,
   Key,
+  User,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import logoSmall from '@/assets/logo-small.png';
 
 const navItems = [
-  { to: '/', icon: LayoutDashboard, label: 'Overview' },
-  { to: '/users', icon: Users, label: 'Users' },
-  { to: '/clients', icon: AppWindow, label: 'Clients' },
-  { to: '/invites', icon: Mail, label: 'Invites' },
-  { to: '/api-keys', icon: Key, label: 'API Keys' },
-  { to: '/analytics', icon: BarChart3, label: 'Analytics' },
-  { to: '/audit-logs', icon: ScrollText, label: 'Audit Logs' },
+  { to: '/dashboard', icon: LayoutDashboard, label: 'Overview', end: true },
+  { to: '/dashboard/users', icon: Users, label: 'Users' },
+  { to: '/dashboard/clients', icon: AppWindow, label: 'Clients' },
+  { to: '/dashboard/invites', icon: Mail, label: 'Invites' },
+  { to: '/dashboard/api-keys', icon: Key, label: 'API Keys' },
+  { to: '/dashboard/analytics', icon: BarChart3, label: 'Analytics' },
+  { to: '/dashboard/audit-logs', icon: ScrollText, label: 'Audit Logs' },
 ];
 
 const bottomNavItems = [
-  { to: '/settings', icon: Settings, label: 'Settings' },
+  { to: '/dashboard/settings', icon: Settings, label: 'Settings' },
 ];
 
 export function Sidebar() {
@@ -43,6 +44,7 @@ export function Sidebar() {
             <li key={item.to}>
               <NavLink
                 to={item.to}
+                end={item.end}
                 className={({ isActive }) =>
                   cn(
                     'flex items-center gap-3 px-3 py-2 rounded-sm text-sm transition-colors',
@@ -62,6 +64,15 @@ export function Sidebar() {
 
       <div className="px-3 pb-3">
         <ul className="space-y-1">
+          <li>
+            <NavLink
+              to="/"
+              className="flex items-center gap-3 px-3 py-2 rounded-sm text-sm text-fg-muted hover:bg-bg-subtle hover:text-fg transition-colors"
+            >
+              <User className="h-4 w-4" />
+              User Portal
+            </NavLink>
+          </li>
           {bottomNavItems.map((item) => (
             <li key={item.to}>
               <NavLink

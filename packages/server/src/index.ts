@@ -184,12 +184,11 @@ async function main() {
   app.use('/api/admin', jsonParser, formParser, adminRoutes);
   app.use('/api/v1', jsonParser, formParser, publicApiRoutes);
 
-  // Serve dashboard static files (before OIDC provider)
+  // Serve dashboard/portal SPA static files (before OIDC provider)
   const dashboardPath = path.resolve(__dirname, '../../dashboard/dist');
-  app.use('/dashboard', express.static(dashboardPath));
-  app.get('/dashboard/*', (req, res) => {
-    res.sendFile(path.join(dashboardPath, 'index.html'));
-  });
+  app.use('/assets', express.static(path.join(dashboardPath, 'assets')));
+  // Serve other static files from dist (favicon, etc.)
+  app.use(express.static(dashboardPath, { index: false }));
 
   // Registration page (must be before oidc-provider callback)
   app.get('/register', (req, res) => {
@@ -202,6 +201,15 @@ async function main() {
       }
     }
     res.render('register', { inviteCode: code || null, invite });
+  });
+
+  // SPA fallback for portal and dashboard routes
+  const spaRoutes = ['/', '/login', '/security', '/sessions', '/dashboard'];
+  app.get(spaRoutes, (req, res) => {
+    res.sendFile(path.join(dashboardPath, 'index.html'));
+  });
+  app.get('/dashboard/*', (req, res) => {
+    res.sendFile(path.join(dashboardPath, 'index.html'));
   });
 
   const provider = await createOidcProvider();
