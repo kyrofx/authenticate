@@ -116,7 +116,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           uid,
           clientName: client?.name || 'Application',
           clientLogo: client?.logo_uri,
-          scope: (params.scope as string || '').split(' ').filter(Boolean),
+          requestedScopes: (params.scope as string || '').split(' ').filter(Boolean),
         });
         return;
       }

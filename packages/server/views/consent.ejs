@@ -146,7 +146,7 @@
       <p class="subtitle"><%= clientName %> wants to access your account</p>
 
       <ul class="scope-list">
-        <% scope.forEach(function(s) { %>
+        <% requestedScopes.forEach(function(s) { %>
           <li class="scope-item">
             <svg class="scope-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <% if (s === 'openid') { %>

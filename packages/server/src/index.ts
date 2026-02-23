@@ -98,6 +98,12 @@ async function main() {
             return;
           }
 
+          // Some browser contexts (sandboxed/opaque origins) send Origin: null.
+          if (origin === 'null') {
+            callback(null, true);
+            return;
+          }
+
           const { corsOrigins } = getCorsOriginsSetting();
           if (isOriginAllowed(origin, corsOrigins)) {
             callback(null, true);
