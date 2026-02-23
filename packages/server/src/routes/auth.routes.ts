@@ -61,7 +61,7 @@ import {
   setSessionCookie,
   clearSessionCookie,
 } from '../middleware/auth.middleware.js';
-import { authRateLimit, strictRateLimit } from '../middleware/rate-limit.middleware.js';
+import { authRateLimit, emailRateLimit, strictRateLimit } from '../middleware/rate-limit.middleware.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
 
@@ -69,6 +69,13 @@ const router = Router();
 
 const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
 const avatarsDir = path.resolve(dataDir, 'uploads/avatars');
+
+function safeDeleteFile(baseDir: string, storedPath: string): void {
+  const resolved = path.resolve(dataDir, storedPath.replace(/^\//, ''));
+  const expectedBase = path.resolve(baseDir);
+  if (!resolved.startsWith(expectedBase + path.sep) && resolved !== expectedBase) return;
+  if (fs.existsSync(resolved)) fs.unlinkSync(resolved);
+}
 
 const avatarUpload = multer({
   storage: multer.diskStorage({
@@ -298,7 +305,7 @@ router.post('/resend-verification', authMiddleware, async (req: Request, res: Re
   }
 });
 
-router.post('/login', authRateLimit, async (req: Request, res: Response) => {
+router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: Response) => {
   try {
     const data = loginSchema.parse(req.body);
     const ipAddress = getClientIp(req);
@@ -391,6 +398,8 @@ router.post('/login', authRateLimit, async (req: Request, res: Response) => {
       const recoveryValid = !totpValid && verifyRecoveryCode(user, data.totpCode);
 
       if (!totpValid && !recoveryValid) {
+        recordFailedLogin(user);
+
         recordLoginEvent({
           userId: user.id,
           success: false,
@@ -398,6 +407,15 @@ router.post('/login', authRateLimit, async (req: Request, res: Response) => {
           ipAddress: ipAddress || undefined,
           userAgent: userAgent || undefined,
         });
+
+        createAuditLog({
+          userId: user.id,
+          action: 'user.login_failed',
+          details: { reason: 'invalid_totp' },
+          ipAddress: ipAddress || undefined,
+          userAgent: userAgent || undefined,
+        });
+
         res.status(401).json({ error: 'Invalid two-factor code' });
         return;
       }
@@ -545,6 +563,7 @@ router.post('/password/change', authMiddleware, async (req: Request, res: Respon
     }
 
     await updatePassword(user.id, data.newPassword);
+    invalidateOtherSessions(user.id, req.session!.id);
 
     createAuditLog({
       userId: user.id,
@@ -724,10 +743,7 @@ router.post('/avatar', authMiddleware, avatarUpload.single('file'), (req: Reques
 
     // Remove old avatar file if it exists
     if (user.avatar_url) {
-      const oldPath = path.resolve(dataDir, user.avatar_url.replace(/^\//, ''));
-      if (fs.existsSync(oldPath)) {
-        fs.unlinkSync(oldPath);
-      }
+      safeDeleteFile(avatarsDir, user.avatar_url);
     }
 
     const avatarUrl = `/uploads/avatars/${req.file.filename}`;
@@ -752,10 +768,7 @@ router.delete('/avatar', authMiddleware, (req: Request, res: Response) => {
     const user = req.user!;
 
     if (user.avatar_url) {
-      const filePath = path.resolve(dataDir, user.avatar_url.replace(/^\//, ''));
-      if (fs.existsSync(filePath)) {
-        fs.unlinkSync(filePath);
-      }
+      safeDeleteFile(avatarsDir, user.avatar_url);
     }
 
     updateUserProfile(user.id, { avatar_url: '' });
@@ -858,6 +871,7 @@ router.post('/totp/disable', authMiddleware, async (req: Request, res: Response)
     }
 
     disableTotp(user.id);
+    invalidateOtherSessions(user.id, req.session!.id);
 
     createAuditLog({
       userId: user.id,

@@ -72,6 +72,13 @@ import { config } from '../config.js';
 const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
 const backgroundsDir = path.resolve(dataDir, 'uploads/backgrounds');
 
+function safeDeleteFile(baseDir: string, storedPath: string): void {
+  const resolved = path.resolve(dataDir, storedPath.replace(/^\//, ''));
+  const expectedBase = path.resolve(baseDir);
+  if (!resolved.startsWith(expectedBase + path.sep) && resolved !== expectedBase) return;
+  if (fs.existsSync(resolved)) fs.unlinkSync(resolved);
+}
+
 const backgroundUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => {
@@ -563,7 +570,11 @@ router.put('/settings/cors-origins', (req: Request, res: Response) => {
 
 router.get('/settings/turnstile', (_req: Request, res: Response) => {
   const settings = getTurnstileSettings();
-  res.json(settings);
+  res.json({
+    enabled: settings.enabled,
+    siteKey: settings.siteKey,
+    hasSecretKey: Boolean(settings.secretKey),
+  });
 });
 
 router.put('/settings/turnstile', (req: Request, res: Response) => {
@@ -578,7 +589,10 @@ router.put('/settings/turnstile', (req: Request, res: Response) => {
     return;
   }
 
-  setTurnstileSettings(parsed.data);
+  // If secretKey is empty, preserve the existing one
+  const existing = getTurnstileSettings();
+  const secretKey = parsed.data.secretKey || existing.secretKey;
+  setTurnstileSettings({ siteKey: parsed.data.siteKey, secretKey });
   createAuditLog({
     userId: req.user!.id,
     action: 'admin.settings_update_turnstile',
@@ -588,7 +602,12 @@ router.put('/settings/turnstile', (req: Request, res: Response) => {
     userAgent: getUserAgent(req) || undefined,
   });
 
-  res.json(getTurnstileSettings());
+  const updated = getTurnstileSettings();
+  res.json({
+    enabled: updated.enabled,
+    siteKey: updated.siteKey,
+    hasSecretKey: Boolean(updated.secretKey),
+  });
 });
 
 // ==================== Client Background Image Routes ====================
@@ -608,10 +627,7 @@ router.post('/clients/:id/background', backgroundUpload.single('file'), (req: Re
 
     // Remove old background file if it exists
     if (client.login_background_uri) {
-      const oldPath = path.resolve(dataDir, client.login_background_uri.replace(/^\//, ''));
-      if (fs.existsSync(oldPath)) {
-        fs.unlinkSync(oldPath);
-      }
+      safeDeleteFile(backgroundsDir, client.login_background_uri);
     }
 
     const uri = `/uploads/backgrounds/${req.file.filename}`;
@@ -641,10 +657,7 @@ router.delete('/clients/:id/background', (req: Request, res: Response) => {
   }
 
   if (client.login_background_uri) {
-    const filePath = path.resolve(dataDir, client.login_background_uri.replace(/^\//, ''));
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
+    safeDeleteFile(backgroundsDir, client.login_background_uri);
   }
 
   updateClient(client.id, { loginBackgroundUri: null });

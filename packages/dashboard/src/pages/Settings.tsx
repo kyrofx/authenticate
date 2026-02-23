@@ -38,7 +38,7 @@ export function SettingsPage() {
   useEffect(() => {
     if (turnstileSettings) {
       setTurnstileSiteKey(turnstileSettings.siteKey);
-      setTurnstileSecretKey(turnstileSettings.secretKey);
+      setTurnstileSecretKey('');
     }
   }, [turnstileSettings]);
 
@@ -130,7 +130,7 @@ export function SettingsPage() {
               type="password"
               value={turnstileSecretKey}
               onChange={(e) => setTurnstileSecretKey(e.target.value)}
-              placeholder="0x4AAAAAAA..."
+              placeholder={turnstileSettings?.hasSecretKey ? 'Secret key configured (enter new value to change)' : '0x4AAAAAAA...'}
             />
             <p className="text-xs text-fg-muted">
               Leave both fields empty to disable Turnstile. Get keys from the{' '}
