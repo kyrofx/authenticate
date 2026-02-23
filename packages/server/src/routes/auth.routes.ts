@@ -64,6 +64,7 @@ import {
 import { authRateLimit, emailRateLimit, strictRateLimit } from '../middleware/rate-limit.middleware.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
+import { getTurnstileSettings } from '../services/app-settings.service.js';
 
 const router = Router();
 
@@ -129,6 +130,7 @@ const loginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
   totpCode: z.string().optional(),
+  turnstileToken: z.string().optional(),
 });
 
 const passwordResetRequestSchema = z.object({
@@ -151,6 +153,15 @@ const totpSetupSchema = z.object({
 
 const totpVerifySchema = z.object({
   code: z.string(),
+});
+
+// Public Turnstile config (just the site key for the frontend)
+router.get('/turnstile', (_req: Request, res: Response) => {
+  const settings = getTurnstileSettings();
+  res.json({
+    enabled: settings.enabled,
+    siteKey: settings.enabled ? settings.siteKey : null,
+  });
 });
 
 // Validate an invite code
@@ -310,6 +321,36 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
     const data = loginSchema.parse(req.body);
     const ipAddress = getClientIp(req);
     const userAgent = getUserAgent(req);
+
+    // Validate Cloudflare Turnstile if configured
+    const turnstile = getTurnstileSettings();
+    if (turnstile.enabled) {
+      if (!data.turnstileToken) {
+        res.status(400).json({ error: 'Captcha verification required' });
+        return;
+      }
+      try {
+        const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            secret: turnstile.secretKey,
+            response: data.turnstileToken,
+            remoteip: ipAddress || '',
+          }),
+        });
+        const verifyData = await verifyRes.json() as { success: boolean; 'error-codes'?: string[] };
+        if (!verifyData.success) {
+          console.error('Turnstile verification failed:', JSON.stringify(verifyData));
+          res.status(400).json({ error: 'Captcha verification failed' });
+          return;
+        }
+      } catch (err) {
+        console.error('Turnstile verification error:', err);
+        res.status(400).json({ error: 'Captcha verification failed' });
+        return;
+      }
+    }
 
     const user = getUserByEmail(data.email);
     if (!user) {

@@ -45,14 +45,17 @@ async function request<T>(
 
 export const api = {
   auth: {
-    login: (email: string, password: string, totpCode?: string) =>
+    login: (email: string, password: string, totpCode?: string, turnstileToken?: string) =>
       request<{ user: import('../types').AuthUser } | { requiresTwoFactor: boolean }>(
         '/auth/login',
         {
           method: 'POST',
-          body: JSON.stringify({ email, password, totpCode }),
+          body: JSON.stringify({ email, password, totpCode, turnstileToken }),
         }
       ),
+
+    getTurnstileConfig: () =>
+      request<{ enabled: boolean; siteKey: string }>('/auth/turnstile'),
 
     logout: () =>
       request<{ message: string }>('/auth/logout', { method: 'POST' }),

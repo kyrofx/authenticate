@@ -210,6 +210,9 @@
           >
         </div>
 
+        <% if (requiresTwoFactor) { %>
+          <input type="hidden" name="password" value="<%= password %>">
+        <% } else { %>
         <div class="form-group">
           <label for="password">Password</label>
           <input
@@ -221,6 +224,7 @@
             autocomplete="current-password"
           >
         </div>
+        <% } %>
 
         <% if (requiresTwoFactor) { %>
           <div class="form-group">

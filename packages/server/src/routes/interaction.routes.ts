@@ -88,6 +88,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : null,
           error: null,
           email: '',
+          password: '',
           requiresTwoFactor: false,
         });
         return;
@@ -171,6 +172,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : null,
           error,
           email,
+          password: requiresTwoFactor ? password : '',
           requiresTwoFactor,
         });
       };
