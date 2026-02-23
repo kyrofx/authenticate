@@ -197,8 +197,9 @@ export function createInteractionRoutes(provider: Provider): Router {
               remoteip: ipAddress || '',
             }),
           });
-          const verifyData = await verifyRes.json() as { success: boolean };
+          const verifyData = await verifyRes.json() as { success: boolean; 'error-codes'?: string[] };
           if (!verifyData.success) {
+            console.error('Turnstile verification failed:', JSON.stringify(verifyData));
             renderError('Captcha verification failed. Please try again.');
             return;
           }
