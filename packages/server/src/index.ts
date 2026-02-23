@@ -80,7 +80,7 @@ async function main() {
               fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
               imgSrc: ["'self'", 'data:', 'https:'],
               scriptSrc: ["'self'", "'unsafe-inline'", 'https://challenges.cloudflare.com', 'https://static.cloudflareinsights.com'],
-              connectSrc: ["'self'", 'https://cloudflareinsights.com'],
+              connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://cloudflareinsights.com'],
               frameSrc: ["'self'", 'https://challenges.cloudflare.com'],
             },
           }
