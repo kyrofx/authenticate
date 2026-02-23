@@ -27,14 +27,6 @@ import { getCorsOriginsSetting, isOriginAllowed } from './services/app-settings.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-function getOrigin(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
 async function main() {
   console.log('Starting Aegis server...');
 
@@ -61,13 +53,6 @@ async function main() {
   app.set('trust proxy', 1);
 
   const enforceBrowserSecurityHeaders = config.isProd && !config.INSECURE_COOKIES;
-  const formActionSources = Array.from(
-    new Set(
-      [config.BASE_URL, config.OIDC_ISSUER]
-        .map(getOrigin)
-        .filter((value): value is string => Boolean(value))
-    )
-  );
 
   app.use(
     helmet({
@@ -75,7 +60,7 @@ async function main() {
         ? {
             directives: {
               defaultSrc: ["'self'"],
-              formAction: ["'self'", ...formActionSources],
+              formAction: ["'self'", 'https:'],
               styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
               fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
               imgSrc: ["'self'", 'data:', 'https:'],
