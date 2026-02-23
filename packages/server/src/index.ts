@@ -80,7 +80,7 @@ async function main() {
               fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
               imgSrc: ["'self'", 'data:', 'https:'],
               scriptSrc: ["'self'", "'unsafe-inline'", 'https://challenges.cloudflare.com', 'https://static.cloudflareinsights.com'],
-              connectSrc: ["'self'", 'https://cloudflareinsights.com'],
+              connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://cloudflareinsights.com'],
               frameSrc: ["'self'", 'https://challenges.cloudflare.com'],
             },
           }
@@ -101,10 +101,10 @@ async function main() {
             return;
           }
 
-          // Reject Origin: null — it can be forged via sandboxed iframes/file URIs.
+          // Origin: null comes from sandboxed iframes (e.g. Cloudflare Turnstile challenges).
+          // Allow it — CORS alone is not a security boundary; auth cookies + SameSite enforce access.
           if (origin === 'null') {
-            console.warn('CORS rejected Origin: null');
-            callback(null, false);
+            callback(null, true);
             return;
           }
 
