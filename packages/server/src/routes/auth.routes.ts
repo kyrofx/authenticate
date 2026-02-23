@@ -76,7 +76,7 @@ const passwordSchema = z.string().min(8).max(128).refine(
 const registerSchema = z.object({
   email: z.string().email(),
   password: passwordSchema,
-  inviteCode: z.string().optional(),
+  inviteCode: z.string(),
   username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   displayName: z.string().max(100).optional(),
   firstName: z.string().max(50).optional(),
@@ -139,26 +139,28 @@ router.post('/register', authRateLimit, async (req: Request, res: Response) => {
     const ipAddress = getClientIp(req);
     const userAgent = getUserAgent(req);
 
-    // Validate invite code if provided
-    let invite = null;
-    if (data.inviteCode) {
-      invite = getInviteByCode(data.inviteCode);
-      if (!invite) {
-        res.status(400).json({ error: 'Invalid invite code' });
-        return;
-      }
+    // Require a valid invite code
+    if (!data.inviteCode) {
+      res.status(400).json({ error: 'Invite code is required' });
+      return;
+    }
 
-      const validity = isInviteValid(invite);
-      if (!validity.valid) {
-        res.status(400).json({ error: validity.reason });
-        return;
-      }
+    const invite = getInviteByCode(data.inviteCode);
+    if (!invite) {
+      res.status(400).json({ error: 'Invalid invite code' });
+      return;
+    }
 
-      // If invite is email-locked, verify it matches
-      if (invite.email && invite.email.toLowerCase() !== data.email.toLowerCase()) {
-        res.status(400).json({ error: 'This invite is for a different email address' });
-        return;
-      }
+    const validity = isInviteValid(invite);
+    if (!validity.valid) {
+      res.status(400).json({ error: validity.reason });
+      return;
+    }
+
+    // If invite is email-locked, verify it matches
+    if (invite.email && invite.email.toLowerCase() !== data.email.toLowerCase()) {
+      res.status(400).json({ error: 'This invite is for a different email address' });
+      return;
     }
 
     const user = await createUser(data.email, data.password);
@@ -173,10 +175,7 @@ router.post('/register', authRateLimit, async (req: Request, res: Response) => {
       });
     }
 
-    // Use invite if provided
-    if (invite) {
-      useInvite(invite.id, user.id);
-    }
+    useInvite(invite.id, user.id);
 
     await sendVerificationEmail(
       user.email,
@@ -186,7 +185,7 @@ router.post('/register', authRateLimit, async (req: Request, res: Response) => {
     createAuditLog({
       userId: user.id,
       action: 'user.register',
-      details: invite ? { inviteId: invite.id } : undefined,
+      details: { inviteId: invite.id },
       ipAddress: ipAddress || undefined,
       userAgent: userAgent || undefined,
     });

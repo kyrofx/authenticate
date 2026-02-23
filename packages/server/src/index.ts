@@ -191,17 +191,19 @@ async function main() {
   // Serve other static files from dist (favicon, etc.)
   app.use(express.static(dashboardPath, { index: false }));
 
-  // Registration page (must be before oidc-provider callback)
+  // Registration page - requires a valid invite code
   app.get('/register', (req, res) => {
     const code = req.query.invite as string | undefined;
-    let invite = null;
-    if (code) {
-      const found = getInviteByCode(code);
-      if (found && isInviteValid(found).valid) {
-        invite = { email: found.email };
-      }
+    if (!code) {
+      res.redirect('/login');
+      return;
     }
-    res.render('register', { inviteCode: code || null, invite });
+    const found = getInviteByCode(code);
+    if (!found || !isInviteValid(found).valid) {
+      res.redirect('/login');
+      return;
+    }
+    res.render('register', { inviteCode: code, invite: { email: found.email } });
   });
 
   // Handle email verification links directly
