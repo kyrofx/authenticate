@@ -139,8 +139,8 @@
       color: var(--fg-subtle);
       margin-top: 24px;
     }
-    .footer-text a { color: var(--fg-subtle); }
-    .footer-text a:hover { color: var(--fg-muted); }
+    .footer-text a { color: var(--fg-muted); text-decoration: none; }
+    .footer-text a:hover { color: var(--fg-default); }
     .hidden { display: none; }
   </style>
 </head>
@@ -148,58 +148,89 @@
   <div class="container">
     <div class="card">
       <img src="/static/logo-small.png" alt="Aegis" style="height: 28px; margin-bottom: 24px;">
-      <h1>Create account</h1>
-      <% if (invite) { %>
-        <div class="invite-badge">Invited<%= invite.email ? ` as ${invite.email}` : '' %></div>
-      <% } %>
-      <p class="subtitle">Enter your details to get started</p>
 
-      <div id="error" class="error-message hidden"></div>
-      <div id="success" class="success-message hidden"></div>
+      <% if (!inviteCode) { %>
+        <!-- Invite code entry -->
+        <h1>Enter invite code</h1>
+        <p class="subtitle">You need an invite code to create an account</p>
 
-      <form id="registerForm">
-        <% if (inviteCode) { %>
-          <input type="hidden" name="inviteCode" value="<%= inviteCode %>">
+        <% if (typeof error !== 'undefined' && error) { %>
+          <div class="error-message"><%= error %></div>
         <% } %>
 
-        <div class="form-group">
-          <label for="email">Email</label>
-          <input
-            type="email"
-            id="email"
-            name="email"
-            value="<%= invite?.email || '' %>"
-            placeholder="you@example.com"
-            required
-            autocomplete="email"
-            <%= invite?.email ? 'readonly' : 'autofocus' %>
-          >
+        <form action="/register" method="get">
+          <div class="form-group">
+            <label for="invite">Invite code</label>
+            <input
+              type="text"
+              id="invite"
+              name="invite"
+              placeholder="Enter your invite code"
+              required
+              autofocus
+            >
+          </div>
+          <button type="submit" class="btn btn-primary">Continue</button>
+        </form>
+
+        <div class="footer-text">
+          Already have an account? <a href="/login">Sign in</a>
         </div>
 
-        <div class="form-group">
-          <label for="password">Password</label>
-          <input
-            type="password"
-            id="password"
-            name="password"
-            placeholder="At least 8 characters"
-            required
-            minlength="8"
-            autocomplete="new-password"
-          >
+      <% } else { %>
+        <!-- Registration form -->
+        <h1>Create account</h1>
+        <% if (invite) { %>
+          <div class="invite-badge">Invited<%= invite.email ? ` as ${invite.email}` : '' %></div>
+        <% } %>
+        <p class="subtitle">Enter your details to get started</p>
+
+        <div id="error" class="error-message hidden"></div>
+        <div id="success" class="success-message hidden"></div>
+
+        <form id="registerForm">
+          <input type="hidden" name="inviteCode" value="<%= inviteCode %>">
+
+          <div class="form-group">
+            <label for="email">Email</label>
+            <input
+              type="email"
+              id="email"
+              name="email"
+              value="<%= invite?.email || '' %>"
+              placeholder="you@example.com"
+              required
+              autocomplete="email"
+              <%= invite?.email ? 'readonly' : 'autofocus' %>
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="password">Password</label>
+            <input
+              type="password"
+              id="password"
+              name="password"
+              placeholder="At least 8 characters"
+              required
+              minlength="8"
+              autocomplete="new-password"
+            >
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="submitBtn">
+            Create account
+          </button>
+        </form>
+
+        <div class="footer-text">
+          Already have an account? <a href="/login">Sign in</a>
         </div>
-
-        <button type="submit" class="btn btn-primary" id="submitBtn">
-          Create account
-        </button>
-      </form>
-
-      <div class="footer-text">
-        Already have an account? Sign in through your application.
-      </div>
+      <% } %>
     </div>
   </div>
 
+  <% if (inviteCode) { %>
   <script>
     const form = document.getElementById('registerForm');
     const errorDiv = document.getElementById('error');
@@ -216,10 +247,8 @@
       const data = {
         email: form.email.value,
         password: form.password.value,
+        inviteCode: form.querySelector('[name="inviteCode"]').value,
       };
-
-      const inviteCode = form.querySelector('[name="inviteCode"]');
-      if (inviteCode) data.inviteCode = inviteCode.value;
 
       try {
         const res = await fetch('/api/auth/register', {
@@ -245,5 +274,6 @@
       }
     });
   </script>
+  <% } %>
 </body>
 </html>

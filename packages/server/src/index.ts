@@ -195,12 +195,12 @@ async function main() {
   app.get('/register', (req, res) => {
     const code = req.query.invite as string | undefined;
     if (!code) {
-      res.redirect('/login');
+      res.render('register', { inviteCode: null, invite: null });
       return;
     }
     const found = getInviteByCode(code);
     if (!found || !isInviteValid(found).valid) {
-      res.redirect('/login');
+      res.render('register', { inviteCode: null, invite: null, error: 'Invalid or expired invite code' });
       return;
     }
     res.render('register', { inviteCode: code, invite: { email: found.email } });
