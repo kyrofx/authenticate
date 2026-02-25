@@ -155,6 +155,7 @@ async function main() {
   const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
   app.use('/uploads', (_req, res, next) => {
     res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin');
     res.set('Cache-Control', 'public, max-age=3600, immutable');
     next();
   }, express.static(path.resolve(dataDir, 'uploads')));
@@ -178,6 +179,7 @@ async function main() {
     }
 
     res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin');
     res.set('Cache-Control', 'public, max-age=300');
     res.redirect(302, user.avatar_url);
   });
