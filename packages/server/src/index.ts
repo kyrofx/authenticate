@@ -17,7 +17,7 @@ import { initEmailService } from './services/email.service.js';
 import { initGeoIp } from './services/analytics.service.js';
 import { globalRateLimit } from './middleware/rate-limit.middleware.js';
 import { cleanupOldAuditLogs, createAuditLog } from './services/audit.service.js';
-import { getUserByVerificationToken, verifyEmail } from './services/user.service.js';
+import { getUserById, getUserByEmail, getUserByUsername, getUserByVerificationToken, verifyEmail } from './services/user.service.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
@@ -151,9 +151,36 @@ async function main() {
   // Serve static assets (logos, etc.)
   app.use('/static', express.static(path.resolve(__dirname, '../public')));
 
-  // Serve uploaded files (backgrounds, etc.)
+  // Serve uploaded files (avatars, backgrounds, etc.) with cross-origin headers
   const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
-  app.use('/uploads', express.static(path.resolve(dataDir, 'uploads')));
+  app.use('/uploads', (_req, res, next) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'public, max-age=3600, immutable');
+    next();
+  }, express.static(path.resolve(dataDir, 'uploads')));
+
+  // Public avatar endpoint — redirects to the user's avatar by ID, email, or username.
+  // No authentication required. Returns 302 to the actual file or 404 if none set.
+  app.get('/avatar/:identifier', (req, res) => {
+    const identifier = req.params.identifier as string;
+
+    let user = getUserById(identifier);
+    if (!user && identifier.includes('@')) {
+      user = getUserByEmail(identifier);
+    }
+    if (!user) {
+      user = getUserByUsername(identifier);
+    }
+
+    if (!user || user.is_disabled || !user.avatar_url) {
+      res.status(404).json({ error: 'Avatar not found' });
+      return;
+    }
+
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'public, max-age=300');
+    res.redirect(302, user.avatar_url);
+  });
 
   app.use(globalRateLimit);
 
