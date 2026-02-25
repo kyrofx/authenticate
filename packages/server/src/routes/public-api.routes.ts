@@ -11,7 +11,7 @@ import {
   toPublicUser,
   getUserRoles,
 } from '../services/user.service.js';
-import { getClientByClientId, toPublicClient } from '../services/client.service.js';
+import { getClientByClientId, listClients, toPublicClient } from '../services/client.service.js';
 import { config } from '../config.js';
 import type { ApiKey } from '../types/index.js';
 
@@ -186,6 +186,26 @@ router.post('/verify-token', requireScope('token:verify'), async (req: Request, 
   } catch {
     res.json({ active: false });
   }
+});
+
+/**
+ * GET /api/v1/clients
+ * List all clients (public details only)
+ * Requires scope: client:read
+ */
+router.get('/clients', requireScope('client:read'), (req: Request, res: Response) => {
+  const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
+  const offset = parseInt(req.query.offset as string) || 0;
+  const search = req.query.search as string | undefined;
+
+  const { clients, total } = listClients({ limit, offset, search });
+
+  res.json({
+    clients: clients.map(toPublicClient),
+    total,
+    limit,
+    offset,
+  });
 });
 
 /**

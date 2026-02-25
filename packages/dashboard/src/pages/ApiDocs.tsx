@@ -173,6 +173,35 @@ export function ApiDocsPage() {
 
         <Endpoint
           method="GET"
+          path="/api/v1/clients"
+          scope="client:read"
+          description="List all OAuth clients. Supports pagination with limit/offset query params and optional search filter."
+          exampleResponse={JSON.stringify({
+            clients: [
+              {
+                id: "clt_abc123",
+                client_id: "my-app",
+                name: "My App",
+                description: "An example application",
+                logo_uri: null,
+                redirect_uris: ["https://app.example.com/callback"],
+                post_logout_redirect_uris: ["https://app.example.com"],
+                grant_types: ["authorization_code", "refresh_token"],
+                scope: "openid profile email",
+                require_pkce: true,
+                is_first_party: false,
+                is_disabled: false,
+                created_at: 1700000000,
+              },
+            ],
+            total: 1,
+            limit: 20,
+            offset: 0,
+          }, null, 2)}
+        />
+
+        <Endpoint
+          method="GET"
           path="/api/v1/clients/:client_id"
           scope="client:read"
           description="Get public details of an OAuth client/application by its client_id."
