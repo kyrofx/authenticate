@@ -25,6 +25,8 @@ const AVAILABLE_SCOPES = [
   { id: 'user:read:email', label: 'Read Emails', description: 'Access user email addresses' },
   { id: 'user:read:roles', label: 'Read Roles', description: 'Access user role assignments' },
   { id: 'user:batch', label: 'Batch Operations', description: 'Perform batch user lookups' },
+  { id: 'client:read', label: 'Read Clients', description: 'Read OAuth client/application details' },
+  { id: 'token:verify', label: 'Verify Tokens', description: 'Verify OAuth access tokens' },
 ];
 
 export function ApiKeysPage() {

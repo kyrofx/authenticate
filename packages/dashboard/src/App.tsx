@@ -12,6 +12,7 @@ import { ApiKeysPage } from '@/pages/ApiKeys';
 import { AnalyticsPage } from '@/pages/Analytics';
 import { AuditLogsPage } from '@/pages/AuditLogs';
 import { SettingsPage } from '@/pages/Settings';
+import { ApiDocsPage } from '@/pages/ApiDocs';
 import { PortalPage } from '@/pages/Portal';
 import { SecurityPage } from '@/pages/Security';
 import { SessionsPage } from '@/pages/Sessions';
@@ -130,6 +131,7 @@ export default function App() {
         <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="audit-logs" element={<AuditLogsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="api-docs" element={<ApiDocsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

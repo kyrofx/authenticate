@@ -10,6 +10,7 @@ import {
   Mail,
   Key,
   User,
+  BookOpen,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -21,6 +22,7 @@ const navItems = [
   { to: '/dashboard/clients', icon: AppWindow, label: 'Clients' },
   { to: '/dashboard/invites', icon: Mail, label: 'Invites' },
   { to: '/dashboard/api-keys', icon: Key, label: 'API Keys' },
+  { to: '/dashboard/api-docs', icon: BookOpen, label: 'API Docs' },
   { to: '/dashboard/analytics', icon: BarChart3, label: 'Analytics' },
   { to: '/dashboard/audit-logs', icon: ScrollText, label: 'Audit Logs' },
 ];

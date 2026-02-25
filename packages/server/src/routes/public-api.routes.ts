@@ -11,6 +11,7 @@ import {
   toPublicUser,
   getUserRoles,
 } from '../services/user.service.js';
+import { getClientByClientId, toPublicClient } from '../services/client.service.js';
 import { config } from '../config.js';
 import type { ApiKey } from '../types/index.js';
 
@@ -185,6 +186,22 @@ router.post('/verify-token', requireScope('token:verify'), async (req: Request, 
   } catch {
     res.json({ active: false });
   }
+});
+
+/**
+ * GET /api/v1/clients/:client_id
+ * Get public client details by client_id
+ * Requires scope: client:read
+ */
+router.get('/clients/:client_id', requireScope('client:read'), (req: Request, res: Response) => {
+  const client = getClientByClientId(req.params.client_id as string);
+
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+
+  res.json(toPublicClient(client));
 });
 
 export default router;
