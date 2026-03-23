@@ -219,6 +219,7 @@ export const api = {
         scope?: string;
         requirePkce?: boolean;
         isFirstParty?: boolean;
+        applicationType?: 'web' | 'native';
       }) =>
         request<import('../types').OAuthClient>('/admin/clients', {
           method: 'POST',
@@ -236,6 +237,7 @@ export const api = {
           requirePkce: boolean;
           isFirstParty: boolean;
           isDisabled: boolean;
+          applicationType: 'web' | 'native';
         }>
       ) =>
         request<import('../types').OAuthClient>(`/admin/clients/${id}`, {

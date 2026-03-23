@@ -54,6 +54,7 @@ export interface OAuthClient {
   require_pkce: boolean;
   is_first_party: boolean;
   is_disabled: boolean;
+  application_type: string;
   created_at: number;
   clientSecret?: string;
 }

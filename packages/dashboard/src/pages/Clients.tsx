@@ -34,6 +34,7 @@ export function ClientsPage() {
     scope: 'openid profile email',
     requirePkce: true,
     isFirstParty: false,
+    applicationType: 'web' as 'web' | 'native',
   });
   const [clientSettings, setClientSettings] = useState({
     name: '',
@@ -44,6 +45,7 @@ export function ClientsPage() {
     requirePkce: true,
     isFirstParty: false,
     isDisabled: false,
+    applicationType: 'web' as 'web' | 'native',
   });
 
   const { data, isLoading } = useQuery({
@@ -82,6 +84,7 @@ export function ClientsPage() {
         scope: 'openid profile email',
         requirePkce: true,
         isFirstParty: false,
+        applicationType: 'web',
       });
     },
   });
@@ -131,6 +134,7 @@ export function ClientsPage() {
         requirePkce: clientSettings.requirePkce,
         isFirstParty: clientSettings.isFirstParty,
         isDisabled: clientSettings.isDisabled,
+        applicationType: clientSettings.applicationType,
       });
     },
     onSuccess: () => {
@@ -230,9 +234,14 @@ export function ClientsPage() {
                     )}
                     <div>
                       <CardTitle className="text-base">{client.name}</CardTitle>
-                      {client.is_first_party && (
-                        <Badge variant="default" className="mt-1">First Party</Badge>
-                      )}
+                      <div className="flex gap-1 mt-1">
+                        {client.is_first_party && (
+                          <Badge variant="default">First Party</Badge>
+                        )}
+                        {client.application_type === 'native' && (
+                          <Badge variant="muted">Native</Badge>
+                        )}
+                      </div>
                     </div>
                   </div>
                   {client.is_disabled && (
@@ -300,6 +309,7 @@ export function ClientsPage() {
                         requirePkce: client.require_pkce,
                         isFirstParty: client.is_first_party,
                         isDisabled: client.is_disabled,
+                        applicationType: (client.application_type || 'web') as 'web' | 'native',
                       });
                       setUserSearch('');
                       setShowSettingsModal(true);
@@ -419,6 +429,34 @@ export function ClientsPage() {
             />
             <span className="text-sm">First-party application (skip consent)</span>
           </label>
+          <div>
+            <label className="block text-sm text-fg-muted mb-2">Application Type</label>
+            <div className="flex gap-4">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="newClientAppType"
+                  value="web"
+                  checked={newClient.applicationType === 'web'}
+                  onChange={() => setNewClient((c) => ({ ...c, applicationType: 'web' }))}
+                />
+                <span className="text-sm">Web</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="newClientAppType"
+                  value="native"
+                  checked={newClient.applicationType === 'native'}
+                  onChange={() => setNewClient((c) => ({ ...c, applicationType: 'native' }))}
+                />
+                <span className="text-sm">Native (iOS, Android, desktop)</span>
+              </label>
+            </div>
+            <p className="text-xs text-fg-subtle mt-1">
+              Native apps can use custom URI schemes (e.g. com.example.app://callback)
+            </p>
+          </div>
           <div className="flex justify-end gap-2 pt-4">
             <Button
               type="button"
@@ -546,6 +584,34 @@ export function ClientsPage() {
               />
               <span className="text-sm">Disable this client</span>
             </label>
+            <div>
+              <label className="block text-sm text-fg-muted mb-2">Application Type</label>
+              <div className="flex gap-4">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="settingsAppType"
+                    value="web"
+                    checked={clientSettings.applicationType === 'web'}
+                    onChange={() => setClientSettings((s) => ({ ...s, applicationType: 'web' }))}
+                  />
+                  <span className="text-sm">Web</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="settingsAppType"
+                    value="native"
+                    checked={clientSettings.applicationType === 'native'}
+                    onChange={() => setClientSettings((s) => ({ ...s, applicationType: 'native' }))}
+                  />
+                  <span className="text-sm">Native (iOS, Android, desktop)</span>
+                </label>
+              </div>
+              <p className="text-xs text-fg-subtle mt-1">
+                Native apps can use custom URI schemes (e.g. com.example.app://callback)
+              </p>
+            </div>
             <div className="flex justify-end">
               <Button
                 onClick={() => updateClientSettingsMutation.mutate()}
