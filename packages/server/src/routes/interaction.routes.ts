@@ -39,23 +39,35 @@ function renderErrorPage(
 }
 
 function debugInteractionCookie(req: Request) {
-  if (!config.isDev) return;
   const raw = req.cookies?._interaction_v2 || req.cookies?._interaction;
-  if (!raw) {
-    console.error('[debug] _interaction cookie not in req.cookies');
-    return;
-  }
-  console.error(`[debug] _interaction cookie raw value: ${raw.substring(0, 12)}...`);
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
-  const row = db.prepare(
-    'SELECT id, type, expires_at, created_at FROM oidc_payloads WHERE type = ? ORDER BY created_at DESC LIMIT 5'
+
+  console.error(`[interaction-debug] Request path: ${req.path}`);
+  console.error(`[interaction-debug] Cookie _interaction_v2: ${raw ? raw.substring(0, 16) + '...' : 'MISSING'}`);
+  console.error(`[interaction-debug] Cookie _interaction_v2.sig: ${req.cookies?.['_interaction_v2.sig'] ? 'present' : 'MISSING'}`);
+
+  // Check if the interaction record exists in the DB (ignoring expiry)
+  if (raw) {
+    const exact = db.prepare(
+      'SELECT id, type, expires_at, created_at FROM oidc_payloads WHERE id = ? AND type = ?'
+    ).get(raw, 'Interaction') as any;
+    const withExpiry = db.prepare(
+      'SELECT id, expires_at FROM oidc_payloads WHERE id = ? AND type = ? AND (expires_at IS NULL OR expires_at > ?)'
+    ).get(raw, 'Interaction', now) as any;
+    console.error(`[interaction-debug] DB lookup (no expiry check): ${exact ? `FOUND (expires_at=${exact.expires_at}, created_at=${exact.created_at})` : 'NOT FOUND'}`);
+    console.error(`[interaction-debug] DB lookup (with expiry check): ${withExpiry ? 'FOUND' : 'NOT FOUND (expired or missing)'}`);
+  }
+
+  // Show recent interactions
+  const recent = db.prepare(
+    'SELECT id, expires_at, created_at FROM oidc_payloads WHERE type = ? ORDER BY created_at DESC LIMIT 5'
   ).all('Interaction') as any[];
-  console.error(`[debug] Recent Interaction rows: ${JSON.stringify(row.map((r: any) => ({ id: r.id.substring(0, 12) + '...', expires_at: r.expires_at, created_at: r.created_at, expired: r.expires_at ? r.expires_at < now : false })))}`);
-  const exact = db.prepare(
-    'SELECT id, type, expires_at FROM oidc_payloads WHERE id = ? AND type = ?'
-  ).get(raw, 'Interaction') as any;
-  console.error(`[debug] Exact match for cookie value: ${exact ? JSON.stringify({ id: exact.id.substring(0, 12) + '...', expires_at: exact.expires_at }) : 'NOT FOUND'}`);
+  console.error(`[interaction-debug] Recent Interactions in DB: ${recent.length === 0 ? 'NONE' : JSON.stringify(recent.map((r: any) => ({ id: r.id.substring(0, 12) + '...', age: now - r.created_at + 's', expired: r.expires_at ? r.expires_at < now : false })))}`);
+
+  // Show total interaction count
+  const count = db.prepare('SELECT COUNT(*) as c FROM oidc_payloads WHERE type = ?').get('Interaction') as any;
+  console.error(`[interaction-debug] Total Interaction records: ${count?.c || 0}`);
 }
 
 export function createInteractionRoutes(provider: Provider): Router {
@@ -64,6 +76,7 @@ export function createInteractionRoutes(provider: Provider): Router {
 
   router.get('/:uid', async (req: Request, res: Response) => {
     try {
+      debugInteractionCookie(req);
       const details = await provider.interactionDetails(req, res);
       const { uid, prompt, params } = details as typeof details & { uid: string };
 
