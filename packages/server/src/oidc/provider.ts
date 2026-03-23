@@ -129,7 +129,7 @@ export async function createOidcProvider(): Promise<Provider> {
       deviceFlow: {
         enabled: true,
         charset: 'base-20',
-        mask: '####-####',
+        mask: '****-****',
         successSource: async (ctx) => {
           ctx.body = `<!DOCTYPE html>
 <html lang="en">
