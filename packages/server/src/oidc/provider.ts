@@ -1,4 +1,4 @@
-import Provider, { Configuration } from 'oidc-provider';
+import Provider, { Configuration, interactionPolicy } from 'oidc-provider';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -55,6 +55,13 @@ async function loadJwksAsync(): Promise<{ keys: crypto.JsonWebKey[] }> {
 
 export async function createOidcProvider(): Promise<Provider> {
   const jwks = await loadJwksAsync();
+
+  // Remove the native_client_prompt check which forces consent for all native
+  // clients. First-party native apps (iOS/watchOS) don't need user consent,
+  // and the extra redirect breaks the flow behind Cloudflare.
+  const policy = interactionPolicy.base();
+  const consentPrompt = policy.get('consent');
+  consentPrompt!.checks.remove('native_client_prompt');
 
   const configuration: Configuration = {
     adapter: SQLiteAdapter,
@@ -312,6 +319,7 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     interactions: {
+      policy,
       url: (_ctx, interaction) => `/interaction/${interaction.uid}`,
     },
 
