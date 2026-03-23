@@ -80,12 +80,13 @@ export function createInteractionRoutes(provider: Provider): Router {
 
       if (prompt.name === 'login') {
         const turnstile = getTurnstileSettings();
+        const isNativeClient = client?.application_type === 'native';
         res.render('login', {
           uid,
           clientName: client?.name || 'Application',
           clientLogo: client?.logo_uri,
           loginBackground: client?.login_background_uri || null,
-          turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : null,
+          turnstileSiteKey: turnstile.enabled && !isNativeClient ? turnstile.siteKey : null,
           error: null,
           email: '',
           password: '',
@@ -162,6 +163,8 @@ export function createInteractionRoutes(provider: Provider): Router {
       const client = getClientByClientId(clientId);
 
       const turnstile = getTurnstileSettings();
+      // Skip Turnstile for native OAuth clients (ASWebAuthenticationSession can't render it)
+      const isNativeClient = client?.application_type === 'native';
 
       const renderError = (error: string, requiresTwoFactor = false) => {
         res.render('login', {
@@ -169,7 +172,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           clientName: client?.name || 'Application',
           clientLogo: client?.logo_uri,
           loginBackground: client?.login_background_uri || null,
-          turnstileSiteKey: turnstile.enabled ? turnstile.siteKey : null,
+          turnstileSiteKey: turnstile.enabled && !isNativeClient ? turnstile.siteKey : null,
           error,
           email,
           password: requiresTwoFactor ? password : '',
@@ -182,8 +185,7 @@ export function createInteractionRoutes(provider: Provider): Router {
         return;
       }
 
-      // Validate Cloudflare Turnstile if configured
-      if (turnstile.enabled) {
+      if (turnstile.enabled && !isNativeClient) {
         const turnstileToken = req.body['cf-turnstile-response'];
         if (!turnstileToken) {
           renderError('Please complete the captcha verification');
