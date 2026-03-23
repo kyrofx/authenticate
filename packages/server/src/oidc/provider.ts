@@ -359,6 +359,15 @@ export async function createOidcProvider(): Promise<Provider> {
           grant.addOIDCClaims(Object.keys(claims));
         }
 
+        // Cover resource indicator scopes so rs_scopes_missing doesn't trigger consent
+        const resource = ctx.oidc.params?.resource as string | string[] | undefined;
+        const resources = Array.isArray(resource) ? resource : resource ? [resource] : [config.OIDC_ISSUER];
+        for (const r of resources) {
+          if (scope) {
+            grant.addResourceScope(r, scope);
+          }
+        }
+
         await grant.save();
         console.error(`[loadExistingGrant] Grant saved, auto-approved`);
         return grant;
