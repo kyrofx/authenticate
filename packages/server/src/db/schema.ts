@@ -321,6 +321,15 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 6,
+    name: 'client_application_type',
+    up: (db: Database.Database) => {
+      db.exec(`
+        ALTER TABLE oauth_clients ADD COLUMN application_type TEXT NOT NULL DEFAULT 'web';
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

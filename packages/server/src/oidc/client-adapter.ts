@@ -25,6 +25,7 @@ export function findClient(clientId: string): ClientMetadata | undefined {
       | 'client_secret_basic'
       | 'client_secret_post'
       | 'none',
+    application_type: (client.application_type || 'web') as 'web' | 'native',
   };
 
   if (client.post_logout_redirect_uris) {

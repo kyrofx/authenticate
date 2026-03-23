@@ -18,6 +18,7 @@ export function toPublicClient(client: OAuthClient): PublicOAuthClient {
     require_pkce: Boolean(client.require_pkce),
     is_first_party: Boolean(client.is_first_party),
     is_disabled: Boolean(client.is_disabled),
+    application_type: client.application_type || 'web',
     created_at: client.created_at,
   };
 }
@@ -34,6 +35,7 @@ export interface CreateClientInput {
   tokenEndpointAuthMethod?: string;
   requirePkce?: boolean;
   isFirstParty?: boolean;
+  applicationType?: string;
   createdBy?: string;
 }
 
@@ -54,8 +56,8 @@ export function createClient(input: CreateClientInput): {
       id, client_id, client_secret, name, description, logo_uri,
       redirect_uris, post_logout_redirect_uris, grant_types, response_types,
       scope, token_endpoint_auth_method, require_pkce, is_first_party,
-      created_at, updated_at, created_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      application_type, created_at, updated_at, created_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     clientId,
@@ -73,6 +75,7 @@ export function createClient(input: CreateClientInput): {
     input.tokenEndpointAuthMethod || 'client_secret_basic',
     input.requirePkce !== false ? 1 : 0,
     input.isFirstParty ? 1 : 0,
+    input.applicationType || 'web',
     now,
     now,
     input.createdBy || null
@@ -116,6 +119,7 @@ export function updateClient(
     isFirstParty: boolean;
     isDisabled: boolean;
     loginBackgroundUri: string | null;
+    applicationType: string;
   }>
 ): OAuthClient | null {
   const db = getDb();
@@ -167,6 +171,10 @@ export function updateClient(
   if (updates.loginBackgroundUri !== undefined) {
     fields.push('login_background_uri = ?');
     values.push(updates.loginBackgroundUri);
+  }
+  if (updates.applicationType !== undefined) {
+    fields.push('application_type = ?');
+    values.push(updates.applicationType);
   }
 
   values.push(id);

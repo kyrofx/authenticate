@@ -145,6 +145,7 @@ const createClientSchema = z.object({
   scope: z.string().optional(),
   requirePkce: z.boolean().optional(),
   isFirstParty: z.boolean().optional(),
+  applicationType: z.enum(['web', 'native']).optional(),
 });
 
 const updateClientSchema = z.object({
@@ -157,6 +158,7 @@ const updateClientSchema = z.object({
   requirePkce: z.boolean().optional(),
   isFirstParty: z.boolean().optional(),
   isDisabled: z.boolean().optional(),
+  applicationType: z.enum(['web', 'native']).optional(),
 });
 
 const analyticsQuerySchema = z.object({

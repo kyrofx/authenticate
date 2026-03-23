@@ -52,6 +52,7 @@ export interface OAuthClient {
   updated_at: number;
   created_by: string | null;
   login_background_uri: string | null;
+  application_type: string;
 }
 
 export interface Session {
@@ -250,5 +251,6 @@ export interface PublicOAuthClient {
   require_pkce: boolean;
   is_first_party: boolean;
   is_disabled: boolean;
+  application_type: string;
   created_at: number;
 }
