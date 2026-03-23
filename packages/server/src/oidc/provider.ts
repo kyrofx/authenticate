@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { SQLiteAdapter } from './adapter.js';
 import { findClient } from './client-adapter.js';
 import { getUserById } from '../services/user.service.js';
+import { getClientByClientId } from '../services/client.service.js';
 import { escapeHtml } from '../utils/crypto.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -312,6 +313,39 @@ export async function createOidcProvider(): Promise<Provider> {
 
     interactions: {
       url: (_ctx, interaction) => `/interaction/${interaction.uid}`,
+    },
+
+    loadExistingGrant: async (ctx) => {
+      const grantId = ctx.oidc.result?.consent?.grantId
+        || ctx.oidc.session!.grantIdFor(ctx.oidc.client!.clientId);
+
+      if (grantId) {
+        const grant = await ctx.oidc.provider.Grant.find(grantId);
+        if (grant) return grant;
+      }
+
+      // Auto-approve consent for first-party clients
+      const dbClient = getClientByClientId(ctx.oidc.client!.clientId);
+      if (dbClient?.is_first_party) {
+        const grant = new ctx.oidc.provider.Grant({
+          accountId: ctx.oidc.session!.accountId,
+          clientId: ctx.oidc.client!.clientId,
+        });
+
+        const scope = ctx.oidc.params?.scope as string | undefined;
+        if (scope) {
+          grant.addOIDCScope(scope);
+        }
+        const claims = ctx.oidc.claims;
+        if (claims) {
+          grant.addOIDCClaims(Object.keys(claims));
+        }
+
+        await grant.save();
+        return grant;
+      }
+
+      return undefined;
     },
 
     renderError: async (ctx, out, _error) => {
