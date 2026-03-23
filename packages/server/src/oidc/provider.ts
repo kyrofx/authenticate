@@ -316,20 +316,30 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     loadExistingGrant: async (ctx) => {
+      const clientId = ctx.oidc.client!.clientId;
       const grantId = ctx.oidc.result?.consent?.grantId
-        || ctx.oidc.session!.grantIdFor(ctx.oidc.client!.clientId);
+        || ctx.oidc.session!.grantIdFor(clientId);
+
+      console.error(`[loadExistingGrant] clientId=${clientId}, grantId=${grantId || 'none'}`);
 
       if (grantId) {
         const grant = await ctx.oidc.provider.Grant.find(grantId);
-        if (grant) return grant;
+        if (grant) {
+          console.error(`[loadExistingGrant] Found existing grant ${grantId}`);
+          return grant;
+        }
+        console.error(`[loadExistingGrant] Grant ${grantId} not found in DB`);
       }
 
       // Auto-approve consent for first-party clients
-      const dbClient = getClientByClientId(ctx.oidc.client!.clientId);
-      if (dbClient?.is_first_party) {
+      const dbClient = getClientByClientId(clientId);
+      console.error(`[loadExistingGrant] DB client: is_first_party=${dbClient?.is_first_party} (type=${typeof dbClient?.is_first_party}), application_type=${dbClient?.application_type}`);
+
+      if (dbClient && (dbClient.is_first_party || dbClient.application_type === 'native')) {
+        console.error(`[loadExistingGrant] Auto-granting for first-party/native client`);
         const grant = new ctx.oidc.provider.Grant({
           accountId: ctx.oidc.session!.accountId,
-          clientId: ctx.oidc.client!.clientId,
+          clientId,
         });
 
         const scope = ctx.oidc.params?.scope as string | undefined;
@@ -342,9 +352,11 @@ export async function createOidcProvider(): Promise<Provider> {
         }
 
         await grant.save();
+        console.error(`[loadExistingGrant] Grant saved, auto-approved`);
         return grant;
       }
 
+      console.error(`[loadExistingGrant] No auto-grant, returning undefined (will show consent)`);
       return undefined;
     },
 
