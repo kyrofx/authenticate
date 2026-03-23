@@ -76,6 +76,7 @@ export function createInteractionRoutes(provider: Provider): Router {
 
   router.get('/:uid', async (req: Request, res: Response) => {
     try {
+      console.error(`[GET /interaction] uid=${req.params.uid}, x-forwarded-proto=${req.headers['x-forwarded-proto']}, host=${req.headers.host}, user-agent=${(req.headers['user-agent'] || '').substring(0, 80)}`);
       debugInteractionCookie(req);
       const details = await provider.interactionDetails(req, res);
       const { uid, prompt, params } = details as typeof details & { uid: string };
@@ -166,6 +167,9 @@ export function createInteractionRoutes(provider: Provider): Router {
 
   router.post('/:uid/login', authRateLimit, emailRateLimit, formParser, async (req: Request, res: Response) => {
     try {
+      console.error(`[POST /login] uid=${req.params.uid}, x-forwarded-proto=${req.headers['x-forwarded-proto']}, host=${req.headers.host}, user-agent=${(req.headers['user-agent'] || '').substring(0, 80)}`);
+      debugInteractionCookie(req);
+
       const { email, password, totpCode } = req.body;
       const ipAddress = getClientIp(req);
       const userAgent = getUserAgent(req);
