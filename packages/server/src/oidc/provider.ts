@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import { config } from '../config.js';
 import { SQLiteAdapter } from './adapter.js';
 import { findClient } from './client-adapter.js';
-import { getUserById } from '../services/user.service.js';
+import { getUserById, getUserByEmail } from '../services/user.service.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { escapeHtml } from '../utils/crypto.js';
 
@@ -111,11 +111,112 @@ export async function createOidcProvider(): Promise<Provider> {
       profile: ['name', 'preferred_username', 'given_name', 'family_name', 'picture'],
     },
 
+    responseTypes: [
+      'code',
+      'id_token',
+      'id_token token',
+      'code id_token',
+      'code token',
+      'code id_token token',
+      'none',
+    ],
+
     features: {
       devInteractions: { enabled: false },
       clientCredentials: { enabled: true },
       introspection: { enabled: true },
       revocation: { enabled: true },
+      deviceFlow: {
+        enabled: true,
+        charset: 'base-20',
+        mask: '####-####',
+        successSource: async (ctx) => {
+          ctx.body = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Device Authorized</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg-base: #0a0a0a; --bg-surface: #111111; --fg-default: #fafafa; --fg-muted: #a1a1a1; --border-default: #262626; --accent: #f97316; --radius-md: 4px; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', system-ui, sans-serif; background-color: var(--bg-base); color: var(--fg-default); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; line-height: 1.5; }
+    .container { width: 100%; max-width: 400px; }
+    .card { background-color: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 32px; text-align: center; }
+    h1 { font-family: 'Instrument Serif', Georgia, serif; font-size: 24px; font-weight: 400; margin-bottom: 8px; }
+    .subtitle { color: var(--fg-muted); font-size: 14px; }
+    .check { color: var(--accent); font-size: 48px; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="check">&#10003;</div>
+      <h1>Device Authorized</h1>
+      <p class="subtitle">You have successfully authorized the device. You can close this window.</p>
+    </div>
+  </div>
+</body>
+</html>`;
+        },
+        userCodeInputSource: async (ctx, form, _out, _err) => {
+          ctx.body = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Device Authorization</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg-base: #0a0a0a; --bg-surface: #111111; --bg-subtle: #1f1f1f; --fg-default: #fafafa; --fg-muted: #a1a1a1; --border-default: #262626; --accent: #f97316; --accent-hover: #ea580c; --accent-fg: #0a0a0a; --radius-sm: 2px; --radius-md: 4px; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', system-ui, sans-serif; background-color: var(--bg-base); color: var(--fg-default); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; line-height: 1.5; }
+    .container { width: 100%; max-width: 400px; }
+    .card { background-color: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 32px; }
+    h1 { font-family: 'Instrument Serif', Georgia, serif; font-size: 24px; font-weight: 400; margin-bottom: 8px; text-align: center; }
+    .subtitle { color: var(--fg-muted); font-size: 14px; text-align: center; margin-bottom: 24px; }
+    input[type="text"] { width: 100%; padding: 10px 12px; background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-sm); color: var(--fg-default); font-size: 18px; font-family: monospace; text-align: center; letter-spacing: 4px; text-transform: uppercase; }
+    input[type="text"]:focus { outline: none; border-color: var(--accent); }
+    .btn { display: block; width: 100%; padding: 10px 16px; font-size: 14px; font-weight: 500; font-family: inherit; border-radius: var(--radius-sm); cursor: pointer; transition: all 150ms; background-color: var(--accent); color: var(--accent-fg); border: none; margin-top: 16px; }
+    .btn:hover { background-color: var(--accent-hover); }
+    .error { color: #ef4444; font-size: 13px; margin-top: 8px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Device Authorization</h1>
+      <p class="subtitle">Enter the code displayed on your device</p>
+      ${form}
+      ${_err ? `<p class="error">${escapeHtml((_err as any).error_description || 'Invalid code')}</p>` : ''}
+    </div>
+  </div>
+</body>
+</html>`;
+        },
+      },
+      pushedAuthorizationRequests: {
+        enabled: true,
+        requirePushedAuthorizationRequests: false,
+      },
+      ciba: {
+        enabled: true,
+        deliveryModes: ['poll'],
+        processLoginHint: async (_ctx, loginHint) => {
+          if (!loginHint) return undefined;
+          const user = getUserByEmail(loginHint);
+          return user ? user.id : undefined;
+        },
+      },
+      dPoP: {
+        enabled: true,
+      },
+      jwtResponseModes: { enabled: true },
       rpInitiatedLogout: {
         enabled: true,
         logoutSource: async (ctx, form) => {
@@ -283,7 +384,14 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     pkce: {
-      required: () => true,
+      required: (_ctx, client) => {
+        // PKCE required for authorization_code grant unless the client explicitly opted out
+        const grantTypes: string[] = client.grantTypes || [];
+        // If client only does implicit or device, PKCE isn't applicable
+        if (!grantTypes.includes('authorization_code')) return false;
+        // Check if client metadata says require_pkce
+        return (client as any).require_pkce !== false;
+      },
       methods: ['S256'],
     },
 
@@ -316,6 +424,9 @@ export async function createOidcProvider(): Promise<Provider> {
       Interaction: 60 * 60,
       Session: 14 * 24 * 60 * 60,
       Grant: 14 * 24 * 60 * 60,
+      DeviceCode: 600, // 10 minutes
+      BackchannelAuthenticationRequest: 600,
+      ClientCredentials: 60 * 60,
     },
 
     interactions: {
@@ -433,7 +544,13 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     extraClientMetadata: {
-      properties: ['logo_uri'],
+      properties: ['logo_uri', 'require_pkce'],
+    },
+
+    enabledJWA: {
+      authorizationSigningAlgValues: ['RS256', 'ES256'],
+      idTokenSigningAlgValues: ['RS256', 'ES256'],
+      clientAuthSigningAlgValues: ['RS256', 'ES256'],
     },
   };
 

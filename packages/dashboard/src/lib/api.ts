@@ -216,10 +216,17 @@ export const api = {
         description?: string;
         redirectUris: string[];
         postLogoutRedirectUris?: string[];
+        grantTypes?: string[];
+        responseTypes?: string[];
         scope?: string;
+        tokenEndpointAuthMethod?: string;
         requirePkce?: boolean;
         isFirstParty?: boolean;
         applicationType?: 'web' | 'native';
+        accessTokenTtl?: number | null;
+        refreshTokenTtl?: number | null;
+        jwksUri?: string | null;
+        backchannelLogoutUri?: string | null;
       }) =>
         request<import('../types').OAuthClient>('/admin/clients', {
           method: 'POST',
@@ -233,11 +240,18 @@ export const api = {
           description: string;
           redirectUris: string[];
           postLogoutRedirectUris: string[];
+          grantTypes: string[];
+          responseTypes: string[];
           scope: string;
+          tokenEndpointAuthMethod: string;
           requirePkce: boolean;
           isFirstParty: boolean;
           isDisabled: boolean;
           applicationType: 'web' | 'native';
+          accessTokenTtl: number | null;
+          refreshTokenTtl: number | null;
+          jwksUri: string | null;
+          backchannelLogoutUri: string | null;
         }>
       ) =>
         request<import('../types').OAuthClient>(`/admin/clients/${id}`, {

@@ -135,30 +135,59 @@ const updateUserSchema = z.object({
   isDisabled: z.boolean().optional(),
 });
 
+const VALID_GRANT_TYPES = [
+  'authorization_code', 'implicit', 'refresh_token',
+  'client_credentials', 'urn:ietf:params:oauth:grant-type:device_code',
+  'urn:openid:params:grant-type:ciba',
+] as const;
+
+const VALID_RESPONSE_TYPES = [
+  'code', 'id_token', 'id_token token', 'code id_token',
+  'code token', 'code id_token token', 'none',
+] as const;
+
+const VALID_AUTH_METHODS = [
+  'client_secret_basic', 'client_secret_post', 'client_secret_jwt',
+  'private_key_jwt', 'none',
+] as const;
+
 const createClientSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().optional(),
   logoUri: z.string().url().optional(),
-  redirectUris: z.array(z.string().url()).min(1),
+  redirectUris: z.array(z.string()).min(1),
   postLogoutRedirectUris: z.array(z.string().url()).optional(),
-  grantTypes: z.array(z.string()).optional(),
+  grantTypes: z.array(z.enum(VALID_GRANT_TYPES)).optional(),
+  responseTypes: z.array(z.enum(VALID_RESPONSE_TYPES)).optional(),
   scope: z.string().optional(),
+  tokenEndpointAuthMethod: z.enum(VALID_AUTH_METHODS).optional(),
   requirePkce: z.boolean().optional(),
   isFirstParty: z.boolean().optional(),
   applicationType: z.enum(['web', 'native']).optional(),
+  accessTokenTtl: z.number().int().min(60).max(86400).nullable().optional(),
+  refreshTokenTtl: z.number().int().min(3600).max(31536000).nullable().optional(),
+  jwksUri: z.string().url().nullable().optional(),
+  backchannelLogoutUri: z.string().url().nullable().optional(),
 });
 
 const updateClientSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   description: z.string().optional(),
   logoUri: z.string().url().optional(),
-  redirectUris: z.array(z.string().url()).optional(),
+  redirectUris: z.array(z.string()).optional(),
   postLogoutRedirectUris: z.array(z.string().url()).optional(),
+  grantTypes: z.array(z.enum(VALID_GRANT_TYPES)).optional(),
+  responseTypes: z.array(z.enum(VALID_RESPONSE_TYPES)).optional(),
   scope: z.string().optional(),
+  tokenEndpointAuthMethod: z.enum(VALID_AUTH_METHODS).optional(),
   requirePkce: z.boolean().optional(),
   isFirstParty: z.boolean().optional(),
   isDisabled: z.boolean().optional(),
   applicationType: z.enum(['web', 'native']).optional(),
+  accessTokenTtl: z.number().int().min(60).max(86400).nullable().optional(),
+  refreshTokenTtl: z.number().int().min(3600).max(31536000).nullable().optional(),
+  jwksUri: z.string().url().nullable().optional(),
+  backchannelLogoutUri: z.string().url().nullable().optional(),
 });
 
 const analyticsQuerySchema = z.object({

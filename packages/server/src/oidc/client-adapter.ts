@@ -24,8 +24,11 @@ export function findClient(clientId: string): ClientMetadata | undefined {
     token_endpoint_auth_method: client.token_endpoint_auth_method as
       | 'client_secret_basic'
       | 'client_secret_post'
+      | 'client_secret_jwt'
+      | 'private_key_jwt'
       | 'none',
     application_type: (client.application_type || 'web') as 'web' | 'native',
+    require_pkce: Boolean(client.require_pkce),
   };
 
   if (client.post_logout_redirect_uris) {
@@ -41,6 +44,23 @@ export function findClient(clientId: string): ClientMetadata | undefined {
   if (client.id_token_signed_response_alg) {
     metadata.id_token_signed_response_alg =
       client.id_token_signed_response_alg as 'RS256' | 'ES256';
+  }
+
+  if (client.jwks_uri) {
+    metadata.jwks_uri = client.jwks_uri;
+  }
+
+  if (client.jwks) {
+    try {
+      metadata.jwks = JSON.parse(client.jwks);
+    } catch {}
+  }
+
+  if (client.backchannel_logout_uri) {
+    metadata.backchannel_logout_uri = client.backchannel_logout_uri;
+    metadata.backchannel_logout_session_required = Boolean(
+      client.backchannel_logout_session_required
+    );
   }
 
   return metadata;

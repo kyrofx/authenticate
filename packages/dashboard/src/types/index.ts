@@ -50,11 +50,17 @@ export interface OAuthClient {
   redirect_uris: string[];
   post_logout_redirect_uris: string[];
   grant_types: string[];
+  response_types: string[];
   scope: string;
+  token_endpoint_auth_method: string;
   require_pkce: boolean;
   is_first_party: boolean;
   is_disabled: boolean;
   application_type: string;
+  access_token_ttl: number | null;
+  refresh_token_ttl: number | null;
+  jwks_uri: string | null;
+  backchannel_logout_uri: string | null;
   created_at: number;
   clientSecret?: string;
 }

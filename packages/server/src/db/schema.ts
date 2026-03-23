@@ -341,6 +341,25 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 8,
+    name: 'expand_oauth_features',
+    up: (db: Database.Database) => {
+      db.exec(`
+        -- Add JWKS URI and JWKS for private_key_jwt auth
+        ALTER TABLE oauth_clients ADD COLUMN jwks_uri TEXT;
+        ALTER TABLE oauth_clients ADD COLUMN jwks TEXT;
+
+        -- Add access/refresh token TTL overrides per client
+        ALTER TABLE oauth_clients ADD COLUMN access_token_ttl INTEGER;
+        ALTER TABLE oauth_clients ADD COLUMN refresh_token_ttl INTEGER;
+
+        -- Add backchannel logout support
+        ALTER TABLE oauth_clients ADD COLUMN backchannel_logout_uri TEXT;
+        ALTER TABLE oauth_clients ADD COLUMN backchannel_logout_session_required INTEGER DEFAULT 0;
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

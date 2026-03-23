@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Search, Plus, MoreVertical, Shield, Ban, Trash2, Edit, Tags, User as UserIcon } from 'lucide-react';
+import { Search, Plus, MoreVertical, Shield, Ban, Trash2, Edit, Tags, User as UserIcon, Mail, Key } from 'lucide-react';
 import {
   Button,
   Input,
@@ -30,7 +30,16 @@ export function UsersPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showRolesModal, setShowRolesModal] = useState(false);
-  const [newUser, setNewUser] = useState({ email: '', password: '', isAdmin: false });
+  const [createTab, setCreateTab] = useState<'account' | 'profile'>('account');
+  const [newUser, setNewUser] = useState({
+    email: '',
+    password: '',
+    isAdmin: false,
+    username: '',
+    displayName: '',
+    firstName: '',
+    lastName: '',
+  });
   const [editProfile, setEditProfile] = useState({
     username: '',
     display_name: '',
@@ -55,19 +64,28 @@ export function UsersPage() {
   const createMutation = useMutation({
     mutationFn: (data: { email: string; password: string; isAdmin: boolean }) =>
       api.admin.users.create(data),
-    onSuccess: () => {
+    onSuccess: async (user) => {
+      // Update profile fields if any were provided
+      const hasProfile = newUser.username || newUser.displayName || newUser.firstName || newUser.lastName;
+      if (hasProfile) {
+        await api.admin.users.updateProfile(user.id, {
+          username: newUser.username || undefined,
+          display_name: newUser.displayName || undefined,
+          first_name: newUser.firstName || undefined,
+          last_name: newUser.lastName || undefined,
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setShowCreateModal(false);
-      setNewUser({ email: '', password: '', isAdmin: false });
+      setNewUser({ email: '', password: '', isAdmin: false, username: '', displayName: '', firstName: '', lastName: '' });
+      setCreateTab('account');
     },
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: { isAdmin?: boolean; isDisabled?: boolean } }) =>
       api.admin.users.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users'] }),
   });
 
   const updateProfileMutation = useMutation({
@@ -83,17 +101,13 @@ export function UsersPage() {
   const assignRoleMutation = useMutation({
     mutationFn: ({ userId, roleId }: { userId: string; roleId: string }) =>
       api.admin.users.assignRole(userId, roleId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users'] }),
   });
 
   const removeRoleMutation = useMutation({
     mutationFn: ({ userId, roleId }: { userId: string; roleId: string }) =>
       api.admin.users.removeRole(userId, roleId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users'] }),
   });
 
   const deleteMutation = useMutation({
@@ -141,13 +155,13 @@ export function UsersPage() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-serif">Users</h1>
           <p className="text-fg-muted mt-1">{total} registered users</p>
         </div>
-        <Button onClick={() => setShowCreateModal(true)}>
+        <Button onClick={() => { setNewUser({ email: '', password: '', isAdmin: false, username: '', displayName: '', firstName: '', lastName: '' }); setCreateTab('account'); setShowCreateModal(true); }}>
           <Plus className="h-4 w-4 mr-2" />
           Add User
         </Button>
@@ -160,14 +174,14 @@ export function UsersPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-subtle" />
               <Input
                 type="search"
-                placeholder="Search by email..."
+                placeholder="Search by email, name, or username..."
                 value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(0);
-                }}
+                onChange={(e) => { setSearch(e.target.value); setPage(0); }}
                 className="pl-9"
               />
+            </div>
+            <div className="flex items-center gap-2 text-sm text-fg-muted">
+              <span>{total} total</span>
             </div>
           </div>
         </CardHeader>
@@ -187,15 +201,11 @@ export function UsersPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-fg-muted">
-                    Loading...
-                  </TableCell>
+                  <TableCell colSpan={7} className="text-center py-8 text-fg-muted">Loading...</TableCell>
                 </TableRow>
               ) : users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-fg-muted">
-                    No users found
-                  </TableCell>
+                  <TableCell colSpan={7} className="text-center py-8 text-fg-muted">No users found</TableCell>
                 </TableRow>
               ) : (
                 users.map((user) => {
@@ -205,24 +215,18 @@ export function UsersPage() {
                       <TableCell>
                         <div className="flex items-center gap-3">
                           {user.avatar_url ? (
-                            <img
-                              src={user.avatar_url}
-                              alt=""
-                              className="w-8 h-8 rounded-sm object-cover"
-                            />
+                            <img src={user.avatar_url} alt="" className="w-8 h-8 rounded-sm object-cover" />
                           ) : (
                             <div className="w-8 h-8 rounded-sm bg-accent-muted flex items-center justify-center text-accent text-sm font-medium">
                               {user.email[0].toUpperCase()}
                             </div>
                           )}
                           <div>
-                            <p className="font-medium">{user.email}</p>
+                            <p className="font-medium">{displayName || user.email}</p>
                             <div className="flex items-center gap-2 text-xs text-fg-muted">
-                              {displayName && <span>{displayName}</span>}
+                              {displayName && <span>{user.email}</span>}
                               {user.username && <span>@{user.username}</span>}
-                              {user.is_admin && (
-                                <Badge variant="default" className="text-xs py-0">Admin</Badge>
-                              )}
+                              {user.is_admin && <Badge variant="default" className="text-xs py-0">Admin</Badge>}
                             </div>
                           </div>
                         </div>
@@ -231,17 +235,13 @@ export function UsersPage() {
                         <div className="flex flex-wrap gap-1">
                           {user.roles.length > 0 ? (
                             user.roles.slice(0, 2).map((role) => (
-                              <Badge key={role} variant="muted" className="text-xs">
-                                {role}
-                              </Badge>
+                              <Badge key={role} variant="muted" className="text-xs">{role}</Badge>
                             ))
                           ) : (
                             <span className="text-fg-subtle text-sm">None</span>
                           )}
                           {user.roles.length > 2 && (
-                            <Badge variant="muted" className="text-xs">
-                              +{user.roles.length - 2}
-                            </Badge>
+                            <Badge variant="muted" className="text-xs">+{user.roles.length - 2}</Badge>
                           )}
                         </div>
                       </TableCell>
@@ -262,9 +262,7 @@ export function UsersPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-fg-muted">
-                        {user.last_login_at
-                          ? formatRelativeTime(user.last_login_at)
-                          : 'Never'}
+                        {user.last_login_at ? formatRelativeTime(user.last_login_at) : 'Never'}
                       </TableCell>
                       <TableCell className="text-fg-muted">
                         {formatDate(user.created_at)}
@@ -292,23 +290,13 @@ export function UsersPage() {
           {totalPages > 1 && (
             <div className="flex items-center justify-between px-4 py-3 border-t border-border">
               <p className="text-sm text-fg-muted">
-                Page {page + 1} of {totalPages}
+                Page {page + 1} of {totalPages} ({total} users)
               </p>
               <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  disabled={page === 0}
-                >
+                <Button variant="secondary" size="sm" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0}>
                   Previous
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                  disabled={page >= totalPages - 1}
-                >
+                <Button variant="secondary" size="sm" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={page >= totalPages - 1}>
                   Next
                 </Button>
               </div>
@@ -323,6 +311,7 @@ export function UsersPage() {
         onClose={() => setShowCreateModal(false)}
         title="Add User"
         description="Create a new user account"
+        className="max-w-lg"
       >
         <form
           onSubmit={(e) => {
@@ -331,41 +320,111 @@ export function UsersPage() {
           }}
           className="space-y-4"
         >
-          <Input
-            label="Email"
-            type="email"
-            value={newUser.email}
-            onChange={(e) => setNewUser((u) => ({ ...u, email: e.target.value }))}
-            required
-          />
-          <Input
-            label="Password"
-            type="password"
-            value={newUser.password}
-            onChange={(e) => setNewUser((u) => ({ ...u, password: e.target.value }))}
-            required
-            minLength={8}
-          />
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={newUser.isAdmin}
-              onChange={(e) => setNewUser((u) => ({ ...u, isAdmin: e.target.checked }))}
-              className="rounded border-border"
-            />
-            <span className="text-sm">Administrator</span>
-          </label>
-          <div className="flex justify-end gap-2 pt-4">
-            <Button
+          <div className="flex border-b border-border-muted -mt-2 mb-4">
+            <button
               type="button"
-              variant="secondary"
-              onClick={() => setShowCreateModal(false)}
+              onClick={() => setCreateTab('account')}
+              className={`px-4 py-2 text-sm border-b-2 -mb-px transition-colors ${
+                createTab === 'account' ? 'border-accent text-accent' : 'border-transparent text-fg-muted hover:text-fg'
+              }`}
             >
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={createMutation.isPending}>
-              Create User
-            </Button>
+              Account
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreateTab('profile')}
+              className={`px-4 py-2 text-sm border-b-2 -mb-px transition-colors ${
+                createTab === 'profile' ? 'border-accent text-accent' : 'border-transparent text-fg-muted hover:text-fg'
+              }`}
+            >
+              Profile
+            </button>
+          </div>
+
+          {createTab === 'account' && (
+            <div className="space-y-4">
+              <Input
+                label="Email"
+                type="email"
+                value={newUser.email}
+                onChange={(e) => setNewUser((u) => ({ ...u, email: e.target.value }))}
+                required
+                placeholder="user@example.com"
+              />
+              <Input
+                label="Password"
+                type="password"
+                value={newUser.password}
+                onChange={(e) => setNewUser((u) => ({ ...u, password: e.target.value }))}
+                required
+                minLength={8}
+                placeholder="Minimum 8 characters"
+              />
+              <label className="flex items-center gap-2 p-3 rounded border border-border-default bg-bg-subtle cursor-pointer hover:border-fg-subtle transition-colors">
+                <input
+                  type="checkbox"
+                  checked={newUser.isAdmin}
+                  onChange={(e) => setNewUser((u) => ({ ...u, isAdmin: e.target.checked }))}
+                />
+                <div>
+                  <span className="text-sm font-medium">Administrator</span>
+                  <p className="text-xs text-fg-muted">Full access to all admin features</p>
+                </div>
+              </label>
+            </div>
+          )}
+
+          {createTab === 'profile' && (
+            <div className="space-y-4">
+              <p className="text-xs text-fg-muted">Optional profile information. Can be edited later.</p>
+              <Input
+                label="Username"
+                placeholder="johndoe"
+                value={newUser.username}
+                onChange={(e) => setNewUser((u) => ({ ...u, username: e.target.value }))}
+              />
+              <Input
+                label="Display Name"
+                placeholder="John Doe"
+                value={newUser.displayName}
+                onChange={(e) => setNewUser((u) => ({ ...u, displayName: e.target.value }))}
+              />
+              <div className="grid grid-cols-2 gap-4">
+                <Input
+                  label="First Name"
+                  value={newUser.firstName}
+                  onChange={(e) => setNewUser((u) => ({ ...u, firstName: e.target.value }))}
+                />
+                <Input
+                  label="Last Name"
+                  value={newUser.lastName}
+                  onChange={(e) => setNewUser((u) => ({ ...u, lastName: e.target.value }))}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-between gap-2 pt-4 border-t border-border-muted">
+            <div>
+              {createTab === 'account' && (
+                <Button type="button" variant="ghost" onClick={() => setCreateTab('profile')}>
+                  Add profile info...
+                </Button>
+              )}
+              {createTab === 'profile' && (
+                <Button type="button" variant="ghost" onClick={() => setCreateTab('account')}>
+                  Back to account
+                </Button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={() => setShowCreateModal(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" isLoading={createMutation.isPending}>
+                Create User
+              </Button>
+            </div>
           </div>
         </form>
       </Modal>
@@ -373,10 +432,7 @@ export function UsersPage() {
       {/* Edit Profile Modal */}
       <Modal
         isOpen={showEditModal}
-        onClose={() => {
-          setShowEditModal(false);
-          setSelectedUser(null);
-        }}
+        onClose={() => { setShowEditModal(false); setSelectedUser(null); }}
         title="Edit Profile"
         description={`Update profile for ${selectedUser?.email}`}
       >
@@ -443,15 +499,8 @@ export function UsersPage() {
               onChange={(e) => setEditProfile((p) => ({ ...p, timezone: e.target.value }))}
             />
           </div>
-          <div className="flex justify-end gap-2 pt-4">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setShowEditModal(false);
-                setSelectedUser(null);
-              }}
-            >
+          <div className="flex justify-end gap-2 pt-4 border-t border-border-muted">
+            <Button type="button" variant="secondary" onClick={() => { setShowEditModal(false); setSelectedUser(null); }}>
               Cancel
             </Button>
             <Button type="submit" isLoading={updateProfileMutation.isPending}>
@@ -464,10 +513,7 @@ export function UsersPage() {
       {/* Manage Roles Modal */}
       <Modal
         isOpen={showRolesModal}
-        onClose={() => {
-          setShowRolesModal(false);
-          setSelectedUser(null);
-        }}
+        onClose={() => { setShowRolesModal(false); setSelectedUser(null); }}
         title="Manage Roles"
         description={`Assign roles to ${selectedUser?.email}`}
       >
@@ -481,13 +527,13 @@ export function UsersPage() {
                 return (
                   <div
                     key={role.id}
-                    className="flex items-center justify-between p-3 bg-bg-subtle rounded border border-border"
+                    className={`flex items-center justify-between p-3 rounded border transition-colors ${
+                      hasRole ? 'bg-accent-muted/30 border-accent' : 'bg-bg-subtle border-border'
+                    }`}
                   >
                     <div>
-                      <p className="font-medium">{role.name}</p>
-                      {role.description && (
-                        <p className="text-sm text-fg-muted">{role.description}</p>
-                      )}
+                      <p className="font-medium text-sm">{role.name}</p>
+                      {role.description && <p className="text-xs text-fg-muted">{role.description}</p>}
                     </div>
                     <Button
                       variant={hasRole ? 'secondary' : 'primary'}
@@ -510,14 +556,8 @@ export function UsersPage() {
               })}
             </div>
           )}
-          <div className="flex justify-end pt-4">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setShowRolesModal(false);
-                setSelectedUser(null);
-              }}
-            >
+          <div className="flex justify-end pt-4 border-t border-border-muted">
+            <Button variant="secondary" onClick={() => { setShowRolesModal(false); setSelectedUser(null); }}>
               Done
             </Button>
           </div>
@@ -618,6 +658,7 @@ function UserRowMenu({
             <button onClick={onToggleDisabled} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-bg-subtle">
               <Ban className="h-4 w-4" /> {user.is_disabled ? 'Enable' : 'Disable'}
             </button>
+            <div className="border-t border-border-muted" />
             <button onClick={onDelete} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-error hover:bg-bg-subtle">
               <Trash2 className="h-4 w-4" /> Delete
             </button>
