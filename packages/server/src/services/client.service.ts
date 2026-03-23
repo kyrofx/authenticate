@@ -71,7 +71,7 @@ export function createClient(input: CreateClientInput): {
       : null,
     JSON.stringify(input.grantTypes || ['authorization_code', 'refresh_token']),
     JSON.stringify(input.responseTypes || ['code']),
-    input.scope || 'openid profile email',
+    input.scope || 'openid profile email offline_access',
     input.tokenEndpointAuthMethod || 'client_secret_basic',
     input.requirePkce !== false ? 1 : 0,
     input.isFirstParty ? 1 : 0,

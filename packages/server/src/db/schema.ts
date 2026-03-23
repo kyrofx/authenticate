@@ -43,7 +43,7 @@ export const migrations = [
           post_logout_redirect_uris TEXT,
           grant_types TEXT NOT NULL DEFAULT '["authorization_code","refresh_token"]',
           response_types TEXT NOT NULL DEFAULT '["code"]',
-          scope TEXT NOT NULL DEFAULT 'openid profile email',
+          scope TEXT NOT NULL DEFAULT 'openid profile email offline_access',
           token_endpoint_auth_method TEXT NOT NULL DEFAULT 'client_secret_basic',
           id_token_signed_response_alg TEXT DEFAULT 'RS256',
           require_pkce INTEGER DEFAULT 1,
@@ -327,6 +327,17 @@ export const migrations = [
     up: (db: Database.Database) => {
       db.exec(`
         ALTER TABLE oauth_clients ADD COLUMN application_type TEXT NOT NULL DEFAULT 'web';
+      `);
+    },
+  },
+  {
+    version: 7,
+    name: 'add_offline_access_scope',
+    up: (db: Database.Database) => {
+      db.exec(`
+        UPDATE oauth_clients
+        SET scope = scope || ' offline_access'
+        WHERE scope NOT LIKE '%offline_access%';
       `);
     },
   },

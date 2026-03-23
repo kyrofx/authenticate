@@ -275,7 +275,7 @@ export async function createOidcProvider(): Promise<Provider> {
         enabled: true,
         defaultResource: () => config.OIDC_ISSUER,
         getResourceServerInfo: () => ({
-          scope: 'openid profile email',
+          scope: 'openid profile email offline_access',
           accessTokenTTL: 60 * 60,
           accessTokenFormat: 'jwt',
         }),
