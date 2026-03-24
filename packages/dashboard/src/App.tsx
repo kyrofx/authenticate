@@ -16,6 +16,7 @@ import { ApiDocsPage } from '@/pages/ApiDocs';
 import { PortalPage } from '@/pages/Portal';
 import { SecurityPage } from '@/pages/Security';
 import { SessionsPage } from '@/pages/Sessions';
+import { QuickstartPage } from '@/pages/Quickstart';
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, user } = useAuthStore();
@@ -132,6 +133,7 @@ export default function App() {
         <Route path="audit-logs" element={<AuditLogsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="api-docs" element={<ApiDocsPage />} />
+        <Route path="quickstart" element={<QuickstartPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

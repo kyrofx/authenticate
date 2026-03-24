@@ -11,6 +11,7 @@ import {
   Key,
   User,
   BookOpen,
+  Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -18,6 +19,7 @@ import logoSmall from '@/assets/logo-small.png';
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Overview', end: true },
+  { to: '/dashboard/quickstart', icon: Zap, label: 'Quickstart' },
   { to: '/dashboard/users', icon: Users, label: 'Users' },
   { to: '/dashboard/clients', icon: AppWindow, label: 'Clients' },
   { to: '/dashboard/invites', icon: Mail, label: 'Invites' },
