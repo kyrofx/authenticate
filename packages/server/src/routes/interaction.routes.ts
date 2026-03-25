@@ -15,11 +15,9 @@ import { recordLoginEvent } from '../services/analytics.service.js';
 import { sendLockoutNotificationEmail } from '../services/email.service.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
 import { getClientByClientId } from '../services/client.service.js';
-import { getDb } from '../db/index.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
 import { authRateLimit, emailRateLimit } from '../middleware/rate-limit.middleware.js';
-import { config } from '../config.js';
 
 function renderErrorPage(
   res: Response,
@@ -38,46 +36,12 @@ function renderErrorPage(
   });
 }
 
-function debugInteractionCookie(req: Request) {
-  const raw = req.cookies?._interaction_v2 || req.cookies?._interaction;
-  const db = getDb();
-  const now = Math.floor(Date.now() / 1000);
-
-  console.error(`[interaction-debug] Request path: ${req.path}`);
-  console.error(`[interaction-debug] Cookie _interaction_v2: ${raw ? raw.substring(0, 16) + '...' : 'MISSING'}`);
-  console.error(`[interaction-debug] Cookie _interaction_v2.sig: ${req.cookies?.['_interaction_v2.sig'] ? 'present' : 'MISSING'}`);
-
-  // Check if the interaction record exists in the DB (ignoring expiry)
-  if (raw) {
-    const exact = db.prepare(
-      'SELECT id, type, expires_at, created_at FROM oidc_payloads WHERE id = ? AND type = ?'
-    ).get(raw, 'Interaction') as any;
-    const withExpiry = db.prepare(
-      'SELECT id, expires_at FROM oidc_payloads WHERE id = ? AND type = ? AND (expires_at IS NULL OR expires_at > ?)'
-    ).get(raw, 'Interaction', now) as any;
-    console.error(`[interaction-debug] DB lookup (no expiry check): ${exact ? `FOUND (expires_at=${exact.expires_at}, created_at=${exact.created_at})` : 'NOT FOUND'}`);
-    console.error(`[interaction-debug] DB lookup (with expiry check): ${withExpiry ? 'FOUND' : 'NOT FOUND (expired or missing)'}`);
-  }
-
-  // Show recent interactions
-  const recent = db.prepare(
-    'SELECT id, expires_at, created_at FROM oidc_payloads WHERE type = ? ORDER BY created_at DESC LIMIT 5'
-  ).all('Interaction') as any[];
-  console.error(`[interaction-debug] Recent Interactions in DB: ${recent.length === 0 ? 'NONE' : JSON.stringify(recent.map((r: any) => ({ id: r.id.substring(0, 12) + '...', age: now - r.created_at + 's', expired: r.expires_at ? r.expires_at < now : false })))}`);
-
-  // Show total interaction count
-  const count = db.prepare('SELECT COUNT(*) as c FROM oidc_payloads WHERE type = ?').get('Interaction') as any;
-  console.error(`[interaction-debug] Total Interaction records: ${count?.c || 0}`);
-}
-
 export function createInteractionRoutes(provider: Provider): Router {
   const router = Router();
   const formParser = urlencoded({ extended: true });
 
   router.get('/:uid', async (req: Request, res: Response) => {
     try {
-      console.error(`[GET /interaction] uid=${req.params.uid}, x-forwarded-proto=${req.headers['x-forwarded-proto']}, host=${req.headers.host}, user-agent=${(req.headers['user-agent'] || '').substring(0, 80)}`);
-      debugInteractionCookie(req);
       const details = await provider.interactionDetails(req, res);
       const { uid, prompt, params } = details as typeof details & { uid: string };
 
@@ -148,8 +112,6 @@ export function createInteractionRoutes(provider: Provider): Router {
     } catch (error: any) {
       console.error('Interaction error:', error);
       if (error?.name === 'SessionNotFound') {
-        console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
-        debugInteractionCookie(req);
         renderErrorPage(
           res, 400, 'Session Expired',
           'Your interaction session has expired or is no longer valid.',
@@ -167,9 +129,6 @@ export function createInteractionRoutes(provider: Provider): Router {
 
   router.post('/:uid/login', authRateLimit, emailRateLimit, formParser, async (req: Request, res: Response) => {
     try {
-      console.error(`[POST /login] uid=${req.params.uid}, x-forwarded-proto=${req.headers['x-forwarded-proto']}, host=${req.headers.host}, user-agent=${(req.headers['user-agent'] || '').substring(0, 80)}`);
-      debugInteractionCookie(req);
-
       const { email, password, totpCode } = req.body;
       const ipAddress = getClientIp(req);
       const userAgent = getUserAgent(req);
@@ -380,7 +339,6 @@ export function createInteractionRoutes(provider: Provider): Router {
     } catch (error: any) {
       console.error('Login interaction error:', error);
       if (error?.name === 'SessionNotFound') {
-        console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
         renderErrorPage(
           res, 400, 'Session Expired',
           'Your login session has expired or is no longer valid.',
@@ -475,8 +433,6 @@ export function createInteractionRoutes(provider: Provider): Router {
     } catch (error: any) {
       console.error('Consent interaction error:', error);
       if (error?.name === 'SessionNotFound') {
-        console.error('SessionNotFound debug — cookies present:', req.headers.cookie ? req.headers.cookie.replace(/=([^;]{8})[^;]*/g, '=$1...') : '(none)');
-        debugInteractionCookie(req);
         renderErrorPage(
           res, 400, 'Session Expired',
           'Your consent session has expired or is no longer valid.',

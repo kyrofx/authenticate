@@ -249,7 +249,7 @@
           </div>
         <% } %>
 
-        <button type="submit" class="btn btn-primary">
+        <button type="submit" class="btn btn-primary" id="submitBtn">
           Sign in
         </button>
       </form>
@@ -259,5 +259,21 @@
       </div>
     </div>
   </div>
+  <script>
+    (function() {
+      var form = document.querySelector('form');
+      var btn = document.getElementById('submitBtn');
+      var submitted = false;
+      form.addEventListener('submit', function(e) {
+        if (submitted) {
+          e.preventDefault();
+          return;
+        }
+        submitted = true;
+        btn.disabled = true;
+        btn.textContent = 'Signing in...';
+      });
+    })();
+  </script>
 </body>
 </html>
