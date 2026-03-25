@@ -263,15 +263,20 @@
     (function() {
       var form = document.querySelector('form');
       var btn = document.getElementById('submitBtn');
-      var submitted = false;
+      var lastSubmit = 0;
       form.addEventListener('submit', function(e) {
-        if (submitted) {
+        var now = Date.now();
+        if (now - lastSubmit < 3000) {
           e.preventDefault();
           return;
         }
-        submitted = true;
+        lastSubmit = now;
         btn.disabled = true;
         btn.textContent = 'Signing in...';
+        setTimeout(function() {
+          btn.disabled = false;
+          btn.textContent = 'Sign in';
+        }, 3000);
       });
     })();
   </script>
