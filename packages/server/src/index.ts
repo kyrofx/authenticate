@@ -200,11 +200,9 @@ async function main() {
   app.use('/api/admin', jsonParser, formParser, adminRoutes);
   app.use('/api/v1', jsonParser, formParser, publicApiRoutes);
 
-  // Serve dashboard/portal SPA static files (before OIDC provider)
+  // Serve dashboard/portal SPA static files under /panel
   const dashboardPath = path.resolve(__dirname, '../../dashboard/dist');
-  app.use('/assets', express.static(path.join(dashboardPath, 'assets')));
-  // Serve other static files from dist (favicon, etc.)
-  app.use(express.static(dashboardPath, { index: false }));
+  app.use('/panel', express.static(dashboardPath, { index: false }));
 
   // Registration page - requires a valid invite code
   app.get('/register', (req, res) => {
@@ -225,13 +223,13 @@ async function main() {
   app.get('/verify-email', (req, res) => {
     const token = req.query.token as string;
     if (!token) {
-      res.redirect('/login');
+      res.redirect('/panel/login');
       return;
     }
     try {
       const user = getUserByVerificationToken(token);
       if (!user) {
-        res.redirect('/login?verified=0');
+        res.redirect('/panel/login?verified=0');
         return;
       }
       verifyEmail(user.id);
@@ -241,18 +239,23 @@ async function main() {
         ipAddress: req.ip || undefined,
         userAgent: req.get('user-agent') || undefined,
       });
-      res.redirect('/login?verified=1');
+      res.redirect('/panel/login?verified=1');
     } catch {
-      res.redirect('/login?verified=0');
+      res.redirect('/panel/login?verified=0');
     }
   });
 
-  // SPA fallback for portal and dashboard routes
-  const spaRoutes = ['/', '/login', '/security', '/sessions', '/dashboard'];
-  app.get(spaRoutes, (req, res) => {
+  // Root redirect to aegis.kyro.dog
+  app.get('/', (req, res) => {
+    res.redirect('https://aegis.kyro.dog');
+  });
+
+  // SPA fallback for panel routes
+  const panelSpaRoutes = ['/panel', '/panel/login', '/panel/security', '/panel/sessions', '/panel/dashboard'];
+  app.get(panelSpaRoutes, (req, res) => {
     res.sendFile(path.join(dashboardPath, 'index.html'));
   });
-  app.get('/dashboard/*', (req, res) => {
+  app.get('/panel/dashboard/*', (req, res) => {
     res.sendFile(path.join(dashboardPath, 'index.html'));
   });
 
