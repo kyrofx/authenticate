@@ -112,6 +112,23 @@ async function main() {
 
   app.use(cookieParser());
 
+  // Debug: log token endpoint requests to diagnose 403s from external callers
+  app.use('/token', (req, _res, next) => {
+    console.log('[token-debug]', {
+      method: req.method,
+      origin: req.get('Origin') || '(none)',
+      contentType: req.get('Content-Type'),
+      userAgent: req.get('User-Agent'),
+      ip: req.ip,
+      cfRay: req.get('CF-Ray') || '(none)',
+      cfConnectingIp: req.get('CF-Connecting-IP') || '(none)',
+    });
+    _res.on('finish', () => {
+      console.log('[token-debug] response:', _res.statusCode);
+    });
+    next();
+  });
+
   // Compatibility alias: some clients are hardcoded to /userinfo while oidc-provider
   // serves UserInfo at /me by default.
   app.use((req, _res, next) => {
