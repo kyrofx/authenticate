@@ -96,7 +96,7 @@ const backgroundUpload = multer({
       cb(null, `${req.params.id}-${Date.now()}${ext}`);
     },
   }),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
     if (allowedMimes.includes(file.mimetype)) {
@@ -643,41 +643,60 @@ router.put('/settings/turnstile', (req: Request, res: Response) => {
 
 // ==================== Client Background Image Routes ====================
 
-router.post('/clients/:id/background', backgroundUpload.single('file'), (req: Request, res: Response) => {
-  try {
-    const client = getClientById(req.params.id as string);
-    if (!client) {
-      res.status(404).json({ error: 'Client not found' });
+router.post('/clients/:id/background', (req: Request, res: Response) => {
+  backgroundUpload.single('file')(req, res, (err: unknown) => {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({ error: 'File too large. Maximum size is 10 MB' });
+          return;
+        }
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      if (err instanceof Error) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Upload failed' });
       return;
     }
 
-    if (!req.file) {
-      res.status(400).json({ error: 'No file uploaded' });
-      return;
+    try {
+      const client = getClientById(req.params.id as string);
+      if (!client) {
+        res.status(404).json({ error: 'Client not found' });
+        return;
+      }
+
+      if (!req.file) {
+        res.status(400).json({ error: 'No file uploaded' });
+        return;
+      }
+
+      // Remove old background file if it exists
+      if (client.login_background_uri) {
+        safeDeleteFile(backgroundsDir, client.login_background_uri);
+      }
+
+      const uri = `/uploads/backgrounds/${req.file.filename}`;
+      updateClient(client.id, { loginBackgroundUri: uri });
+
+      createAuditLog({
+        userId: req.user!.id,
+        action: 'admin.client_background_upload',
+        resourceType: 'oauth_client',
+        resourceId: client.id,
+        ipAddress: getClientIp(req) || undefined,
+        userAgent: getUserAgent(req) || undefined,
+      });
+
+      res.json({ login_background_uri: uri });
+    } catch (error) {
+      console.error('Upload background error:', error);
+      res.status(500).json({ error: 'Failed to upload background' });
     }
-
-    // Remove old background file if it exists
-    if (client.login_background_uri) {
-      safeDeleteFile(backgroundsDir, client.login_background_uri);
-    }
-
-    const uri = `/uploads/backgrounds/${req.file.filename}`;
-    updateClient(client.id, { loginBackgroundUri: uri });
-
-    createAuditLog({
-      userId: req.user!.id,
-      action: 'admin.client_background_upload',
-      resourceType: 'oauth_client',
-      resourceId: client.id,
-      ipAddress: getClientIp(req) || undefined,
-      userAgent: getUserAgent(req) || undefined,
-    });
-
-    res.json({ login_background_uri: uri });
-  } catch (error) {
-    console.error('Upload background error:', error);
-    res.status(500).json({ error: 'Failed to upload background' });
-  }
+  });
 });
 
 router.delete('/clients/:id/background', (req: Request, res: Response) => {

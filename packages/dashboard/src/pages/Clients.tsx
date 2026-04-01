@@ -3,12 +3,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Copy, RefreshCw, Trash2, Check, Settings, Upload, X,
   Shield, Key, Globe, Smartphone, Monitor, Server, Tv, ChevronDown,
+  AlertCircle, CheckCircle,
 } from 'lucide-react';
 import {
   Button, Input, Card, CardHeader, CardTitle, CardDescription,
   CardContent, CardFooter, Badge, Modal,
 } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import type { OAuthClient } from '@/types';
 
@@ -505,6 +506,7 @@ export function ClientsPage() {
   const [newClient, setNewClient] = useState<ClientFormData>({ ...DEFAULT_FORM });
   const [clientSettings, setClientSettings] = useState<ClientFormData>({ ...DEFAULT_FORM });
   const [search, setSearch] = useState('');
+  const [bgStatus, setBgStatus] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['clients'],
@@ -601,12 +603,36 @@ export function ClientsPage() {
   const uploadBackgroundMutation = useMutation({
     mutationFn: ({ clientId, file }: { clientId: string; file: File }) =>
       api.admin.clients.uploadBackground(clientId, file),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['clients'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      setBgStatus({ type: 'success', message: 'Background image uploaded' });
+      setTimeout(() => setBgStatus(null), 3000);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        const data = err.data as { error?: string } | undefined;
+        setBgStatus({ type: 'error', message: data?.error || 'Failed to upload background' });
+      } else {
+        setBgStatus({ type: 'error', message: 'Failed to upload background' });
+      }
+    },
   });
 
   const removeBackgroundMutation = useMutation({
     mutationFn: (clientId: string) => api.admin.clients.removeBackground(clientId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['clients'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      setBgStatus({ type: 'success', message: 'Background image removed' });
+      setTimeout(() => setBgStatus(null), 3000);
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        const data = err.data as { error?: string } | undefined;
+        setBgStatus({ type: 'error', message: data?.error || 'Failed to remove background' });
+      } else {
+        setBgStatus({ type: 'error', message: 'Failed to remove background' });
+      }
+    },
   });
 
   const copyToClipboard = async (text: string, id: string) => {
@@ -741,6 +767,7 @@ export function ClientsPage() {
                       setClientSettings(clientToForm(client));
                       setSettingsTab('config');
                       setUserSearch('');
+                      setBgStatus(null);
                       setShowSettingsModal(true);
                     }}
                     className="p-1.5 hover:bg-bg-subtle rounded text-fg-muted hover:text-fg"
@@ -931,8 +958,18 @@ export function ClientsPage() {
           {settingsTab === 'background' && (
             <div className="space-y-4">
               <p className="text-xs text-fg-muted">
-                Upload a background image for this client's login page.
+                Upload a background image for this client's login page. Max 10 MB. Accepts JPEG, PNG, GIF, and WebP.
               </p>
+              {bgStatus && (
+                <div className={`flex items-center gap-2 px-3 py-2 rounded-sm text-sm ${
+                  bgStatus.type === 'error'
+                    ? 'bg-error-muted border border-error text-error'
+                    : 'bg-accent-muted border border-accent text-accent'
+                }`}>
+                  {bgStatus.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle className="h-4 w-4 shrink-0" />}
+                  {bgStatus.message}
+                </div>
+              )}
               {selectedClient?.login_background_uri && (
                 <div className="relative inline-block w-full">
                   <img
@@ -942,25 +979,37 @@ export function ClientsPage() {
                   />
                   <button
                     onClick={() => selectedClient && removeBackgroundMutation.mutate(selectedClient.id)}
-                    className="absolute top-2 right-2 p-1.5 bg-bg-base/80 rounded hover:bg-error/20"
+                    disabled={removeBackgroundMutation.isPending}
+                    className="absolute top-2 right-2 p-1.5 bg-bg-base/80 rounded hover:bg-error/20 disabled:opacity-50"
                     title="Remove background"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
               )}
-              <label className="flex items-center gap-2 cursor-pointer">
+              <label className={`flex items-center gap-2 ${uploadBackgroundMutation.isPending ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
                 <div className="flex items-center gap-2 px-4 py-2.5 bg-bg-subtle border border-border-default rounded text-sm hover:bg-bg-base transition-colors">
                   <Upload className="h-4 w-4 text-fg-muted" />
-                  <span>{selectedClient?.login_background_uri ? 'Replace image' : 'Upload image'}</span>
+                  <span>
+                    {uploadBackgroundMutation.isPending
+                      ? 'Uploading...'
+                      : selectedClient?.login_background_uri ? 'Replace image' : 'Upload image'}
+                  </span>
                 </div>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
                   className="hidden"
+                  disabled={uploadBackgroundMutation.isPending}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file && selectedClient) {
+                      setBgStatus(null);
+                      if (file.size > 10 * 1024 * 1024) {
+                        setBgStatus({ type: 'error', message: 'File too large. Maximum size is 10 MB' });
+                        e.target.value = '';
+                        return;
+                      }
                       uploadBackgroundMutation.mutate({ clientId: selectedClient.id, file });
                     }
                     e.target.value = '';
