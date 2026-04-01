@@ -96,12 +96,15 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     clientBasedCORS: (_ctx, _origin, client) => {
+      const origin = _ctx.get('Origin');
+      // Server-to-server requests (no Origin header) should always be allowed
+      if (!origin) return true;
+
       const redirectUris: string[] = client.redirectUris || [];
       const allowedOrigins = new Set<string>();
       for (const uri of redirectUris) {
         try { allowedOrigins.add(new URL(uri).origin); } catch {}
       }
-      const origin = _ctx.get('Origin') || '';
       return allowedOrigins.has(origin);
     },
 
