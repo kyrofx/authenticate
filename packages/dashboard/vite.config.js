@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 export default defineConfig({
     plugins: [react()],
+    // Assets must be served under /panel/ because the server mounts the SPA at that path.
     base: '/panel/',
     resolve: {
         alias: {
