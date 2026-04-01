@@ -4,7 +4,8 @@ import path from 'path';
 
 export default defineConfig({
   plugins: [react()],
-  base: '/',
+  // Assets must be served under /panel/ because the server mounts the SPA at that path.
+  base: '/panel/',
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
