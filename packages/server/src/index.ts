@@ -216,7 +216,14 @@ async function main() {
       res.render('register', { inviteCode: null, invite: null, error: 'Invalid or expired invite code' });
       return;
     }
-    res.render('register', { inviteCode: code, invite: { email: found.email } });
+    res.render('register', {
+      inviteCode: code,
+      invite: {
+        email: found.email,
+        title: found.title,
+        description: found.description,
+      },
+    });
   });
 
   // Handle email verification links directly

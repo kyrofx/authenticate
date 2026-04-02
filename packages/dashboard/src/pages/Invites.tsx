@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Copy, Trash2, Ban, Check } from 'lucide-react';
+import type { OAuthClient } from '@/types';
 import {
   Button,
   Input,
@@ -32,6 +33,9 @@ export function InvitesPage() {
     maxUses: 1,
     expiresInDays: 7,
     roleIds: [] as string[],
+    title: '',
+    description: '',
+    clientIds: [] as string[],
   });
 
   const { data, isLoading } = useQuery({
@@ -44,6 +48,11 @@ export function InvitesPage() {
     queryFn: () => api.admin.roles.list(),
   });
 
+  const { data: clientsData } = useQuery({
+    queryKey: ['clients'],
+    queryFn: () => api.admin.clients.list({ limit: 100 }),
+  });
+
   const createMutation = useMutation({
     mutationFn: (data: typeof newInvite) =>
       api.admin.invites.create({
@@ -51,11 +60,14 @@ export function InvitesPage() {
         maxUses: data.maxUses,
         expiresInDays: data.expiresInDays,
         roleIds: data.roleIds.length > 0 ? data.roleIds : undefined,
+        title: data.title || undefined,
+        description: data.description || undefined,
+        clientIds: data.clientIds.length > 0 ? data.clientIds : undefined,
       }),
     onSuccess: (invite) => {
       queryClient.invalidateQueries({ queryKey: ['invites'] });
       setShowCreateModal(false);
-      setNewInvite({ email: '', maxUses: 1, expiresInDays: 7, roleIds: [] });
+      setNewInvite({ email: '', maxUses: 1, expiresInDays: 7, roleIds: [], title: '', description: '', clientIds: [] });
       copyToClipboard(invite.code);
     },
   });
@@ -80,6 +92,7 @@ export function InvitesPage() {
   const total = data?.total || 0;
   const totalPages = Math.ceil(total / 20);
   const roles = rolesData?.roles || [];
+  const clients = (clientsData?.clients || []) as OAuthClient[];
 
   const copyToClipboard = (code: string) => {
     const inviteUrl = `${window.location.origin}/register?invite=${code}`;
@@ -258,6 +271,23 @@ export function InvitesPage() {
           className="space-y-4"
         >
           <Input
+            label="Title (optional)"
+            type="text"
+            placeholder="Landing page title"
+            value={newInvite.title}
+            onChange={(e) => setNewInvite((i) => ({ ...i, title: e.target.value }))}
+          />
+          <div>
+            <label className="block text-sm font-medium mb-1">Description (optional)</label>
+            <textarea
+              className="w-full px-3 py-2 bg-bg-base border border-border rounded text-sm text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent resize-none"
+              rows={2}
+              placeholder="Shown on the invite landing page"
+              value={newInvite.description}
+              onChange={(e) => setNewInvite((i) => ({ ...i, description: e.target.value }))}
+            />
+          </div>
+          <Input
             label="Email (optional)"
             type="email"
             placeholder="Restrict to specific email"
@@ -303,6 +333,33 @@ export function InvitesPage() {
                     <span className="text-sm">{role.name}</span>
                     {role.description && (
                       <span className="text-xs text-fg-muted">- {role.description}</span>
+                    )}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {clients.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium mb-2">Auto-authorize for Apps</label>
+              <div className="space-y-2">
+                {clients.filter((c) => !c.is_first_party).map((client) => (
+                  <label key={client.id} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={newInvite.clientIds.includes(client.id)}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setNewInvite((i) => ({ ...i, clientIds: [...i.clientIds, client.id] }));
+                        } else {
+                          setNewInvite((i) => ({ ...i, clientIds: i.clientIds.filter((c) => c !== client.id) }));
+                        }
+                      }}
+                      className="rounded border-border"
+                    />
+                    <span className="text-sm">{client.name}</span>
+                    {client.description && (
+                      <span className="text-xs text-fg-muted">- {client.description}</span>
                     )}
                   </label>
                 ))}

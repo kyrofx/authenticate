@@ -183,6 +183,8 @@ router.get('/invite/:code', (req: Request, res: Response) => {
     valid: true,
     email: invite.email,
     expiresAt: invite.expires_at,
+    title: invite.title,
+    description: invite.description,
   });
 });
 

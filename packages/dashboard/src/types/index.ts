@@ -159,6 +159,9 @@ export interface Invite {
   expiresAt: number | null;
   createdAt: number;
   isDisabled: boolean;
+  title: string | null;
+  description: string | null;
+  clientIds: string[];
   createdBy: {
     id: string;
     email: string;

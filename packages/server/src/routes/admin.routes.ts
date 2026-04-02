@@ -1025,6 +1025,9 @@ const createInviteSchema = z.object({
   roleIds: z.array(z.string()).optional(),
   maxUses: z.number().min(1).max(1000).optional(),
   expiresInDays: z.number().min(1).max(365).optional(),
+  title: z.string().max(200).optional(),
+  description: z.string().max(2000).optional(),
+  clientIds: z.array(z.string()).optional(),
 });
 
 router.get('/invites', (req: Request, res: Response) => {

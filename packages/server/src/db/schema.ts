@@ -360,6 +360,17 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 9,
+    name: 'invite_landing_pages',
+    up: (db: Database.Database) => {
+      db.exec(`
+        ALTER TABLE invites ADD COLUMN title TEXT;
+        ALTER TABLE invites ADD COLUMN description TEXT;
+        ALTER TABLE invites ADD COLUMN client_ids TEXT DEFAULT '[]';
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

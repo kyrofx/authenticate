@@ -431,6 +431,9 @@ export const api = {
         roleIds?: string[];
         maxUses?: number;
         expiresInDays?: number;
+        title?: string;
+        description?: string;
+        clientIds?: string[];
       }) =>
         request<import('../types').Invite & { code: string }>('/admin/invites', {
           method: 'POST',

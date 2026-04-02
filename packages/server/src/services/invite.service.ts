@@ -2,6 +2,7 @@ import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
 import type { Invite, PublicInvite, User } from '../types/index.js';
 import { assignRoleToUser } from './user.service.js';
+import { authorizeUserForClient } from './client-authorization.service.js';
 
 export function createInvite(options: {
   email?: string;
@@ -9,6 +10,9 @@ export function createInvite(options: {
   maxUses?: number;
   expiresInDays?: number;
   createdBy: string;
+  title?: string;
+  description?: string;
+  clientIds?: string[];
 }): { invite: Invite; code: string } {
   const db = getDb();
   const id = nanoid();
@@ -19,8 +23,8 @@ export function createInvite(options: {
     : null;
 
   db.prepare(`
-    INSERT INTO invites (id, code, email, role_ids, max_uses, expires_at, created_by, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO invites (id, code, email, role_ids, max_uses, expires_at, created_by, created_at, title, description, client_ids)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     code,
@@ -29,7 +33,10 @@ export function createInvite(options: {
     options.maxUses || 1,
     expiresAt,
     options.createdBy,
-    now
+    now,
+    options.title || null,
+    options.description || null,
+    JSON.stringify(options.clientIds || [])
   );
 
   const invite = db.prepare('SELECT * FROM invites WHERE id = ?').get(id) as Invite;
@@ -96,6 +103,12 @@ export function useInvite(inviteId: string, userId: string, grantedBy?: string):
     for (const roleId of roleIds) {
       assignRoleToUser(userId, roleId, grantedBy || invite.created_by);
     }
+
+    // Auto-authorize user for specified OAuth clients
+    const clientIds = JSON.parse(invite.client_ids || '[]') as string[];
+    for (const clientId of clientIds) {
+      authorizeUserForClient(clientId, userId, invite.created_by);
+    }
   })();
 }
 
@@ -153,6 +166,9 @@ export function toPublicInvite(invite: Invite): PublicInvite {
     expiresAt: invite.expires_at,
     createdAt: invite.created_at,
     isDisabled: Boolean(invite.is_disabled),
+    title: invite.title,
+    description: invite.description,
+    clientIds: JSON.parse(invite.client_ids || '[]'),
     createdBy: creator
       ? { id: creator.id, email: creator.email, displayName: creator.display_name }
       : { id: invite.created_by, email: 'unknown', displayName: null },

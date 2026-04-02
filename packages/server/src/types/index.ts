@@ -192,6 +192,9 @@ export interface Invite {
   created_by: string;
   created_at: number;
   is_disabled: number;
+  title: string | null;
+  description: string | null;
+  client_ids: string;
 }
 
 export interface InviteUse {
@@ -225,6 +228,9 @@ export interface PublicInvite {
   expiresAt: number | null;
   createdAt: number;
   isDisabled: boolean;
+  title: string | null;
+  description: string | null;
+  clientIds: string[];
   createdBy: {
     id: string;
     email: string;

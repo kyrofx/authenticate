@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Create account</title>
+  <title><%= invite?.title ? invite.title : 'Create account' %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg-base: #0a0a0a;
@@ -25,35 +25,122 @@
       --error-muted: rgba(239, 68, 68, 0.125);
       --success: #22c55e;
       --success-muted: rgba(34, 197, 94, 0.125);
-      --radius-sm: 2px;
-      --radius-md: 4px;
+      --canvas-bg: #F0EEE6;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; }
     body {
       font-family: 'Inter', system-ui, sans-serif;
-      background-color: var(--bg-base);
+      background-color: var(--canvas-bg);
       color: var(--fg-default);
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
       line-height: 1.5;
     }
-    .container { width: 100%; max-width: 400px; }
-    .card {
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-md);
-      padding: 32px;
+
+    /* Canvas background */
+    canvas#bg {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
     }
-    h1 {
+
+    /* Content overlay */
+    .overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    /* Landing state */
+    .landing {
+      text-align: center;
+      max-width: 560px;
+      transition: opacity 0.5s ease, transform 0.5s ease;
+    }
+    .landing.hidden {
+      opacity: 0;
+      transform: translateY(-20px);
+      pointer-events: none;
+    }
+    .landing h1 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: clamp(36px, 6vw, 56px);
+      font-weight: 400;
+      color: #1a1a1a;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+      margin-bottom: 16px;
+    }
+    .landing p {
+      font-size: clamp(15px, 2vw, 17px);
+      color: #555;
+      margin-bottom: 32px;
+      max-width: 440px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .landing .accept-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 40px;
+      font-size: 15px;
+      font-weight: 500;
+      font-family: inherit;
+      background-color: #1a1a1a;
+      color: #fafafa;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      letter-spacing: 0.01em;
+    }
+    .landing .accept-btn:hover {
+      background-color: #333;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .landing .accept-btn:active { transform: translateY(0); }
+    .landing .invite-from {
+      font-size: 13px;
+      color: #888;
+      margin-top: 20px;
+    }
+
+    /* Registration form card */
+    .form-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: 8px;
+      padding: 32px;
+      width: 100%;
+      max-width: 400px;
+      transition: opacity 0.5s ease, transform 0.5s ease;
+      position: absolute;
+    }
+    .form-card.hidden {
+      opacity: 0;
+      transform: translateY(20px);
+      pointer-events: none;
+    }
+    .form-card h2 {
       font-family: 'Instrument Serif', Georgia, serif;
       font-size: 24px;
       font-weight: 400;
-      margin-bottom: 8px;
+      color: var(--fg-default);
+      margin-bottom: 4px;
     }
-    .subtitle {
+    .form-card .subtitle {
       color: var(--fg-muted);
       font-size: 14px;
       margin-bottom: 24px;
@@ -72,7 +159,7 @@
       padding: 10px 12px;
       background-color: var(--bg-base);
       border: 1px solid var(--border-default);
-      border-radius: var(--radius-sm);
+      border-radius: 4px;
       color: var(--fg-default);
       font-size: 14px;
       font-family: inherit;
@@ -84,109 +171,175 @@
       box-shadow: 0 0 0 3px var(--accent-muted);
     }
     input::placeholder { color: var(--fg-subtle); }
-    .btn {
-      display: inline-flex;
+    .btn-submit {
+      display: flex;
+      width: 100%;
       align-items: center;
       justify-content: center;
       padding: 10px 16px;
       font-size: 14px;
       font-weight: 500;
       font-family: inherit;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      transition: all 150ms;
-      text-decoration: none;
-    }
-    .btn-primary {
-      width: 100%;
       background-color: var(--accent);
       color: var(--accent-fg);
       border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 150ms;
     }
-    .btn-primary:hover { background-color: var(--accent-hover); }
-    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-submit:hover { background-color: var(--accent-hover); }
+    .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
     .error-message {
       background-color: var(--error-muted);
       border: 1px solid var(--error);
       color: var(--error);
       padding: 12px;
-      border-radius: var(--radius-sm);
+      border-radius: 4px;
       font-size: 14px;
       margin-bottom: 16px;
+      display: none;
     }
+    .error-message.visible { display: block; }
     .success-message {
       background-color: var(--success-muted);
       border: 1px solid var(--success);
       color: var(--success);
       padding: 12px;
-      border-radius: var(--radius-sm);
+      border-radius: 4px;
       font-size: 14px;
       margin-bottom: 16px;
+      display: none;
     }
-    .invite-badge {
+    .success-message.visible { display: block; }
+    .back-link {
       display: inline-block;
-      background-color: var(--accent-muted);
-      color: var(--accent);
-      border: 1px solid var(--accent);
-      padding: 4px 10px;
-      border-radius: var(--radius-sm);
-      font-size: 12px;
-      margin-bottom: 16px;
+      margin-top: 16px;
+      font-size: 13px;
+      color: var(--fg-subtle);
+      cursor: pointer;
+      text-decoration: none;
     }
+    .back-link:hover { color: var(--fg-muted); }
     .footer-text {
       text-align: center;
       font-size: 12px;
       color: var(--fg-subtle);
-      margin-top: 24px;
+      margin-top: 20px;
     }
     .footer-text a { color: var(--fg-muted); text-decoration: none; }
     .footer-text a:hover { color: var(--fg-default); }
-    .hidden { display: none; }
+
+    /* Code entry variant (no invite in URL) */
+    .code-entry {
+      background: rgba(255,255,255,0.85);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(0,0,0,0.08);
+      border-radius: 8px;
+      padding: 32px;
+      width: 100%;
+      max-width: 400px;
+      text-align: center;
+    }
+    .code-entry h1 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: 24px;
+      font-weight: 400;
+      color: #1a1a1a;
+      margin-bottom: 8px;
+    }
+    .code-entry p {
+      color: #666;
+      font-size: 14px;
+      margin-bottom: 24px;
+    }
+    .code-entry .error-inline {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #dc2626;
+      padding: 10px;
+      border-radius: 4px;
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+    .code-entry input[type="text"] {
+      background: rgba(255,255,255,0.9);
+      border: 1px solid rgba(0,0,0,0.15);
+      color: #1a1a1a;
+      text-align: center;
+      font-size: 16px;
+      letter-spacing: 0.05em;
+      border-radius: 4px;
+      padding: 12px;
+    }
+    .code-entry input:focus {
+      border-color: #1a1a1a;
+      box-shadow: 0 0 0 3px rgba(0,0,0,0.05);
+    }
+    .code-entry .btn-continue {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 500;
+      font-family: inherit;
+      background-color: #1a1a1a;
+      color: #fafafa;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .code-entry .btn-continue:hover { background-color: #333; }
+    .code-entry .footer-text a { color: #888; }
+    .code-entry .footer-text a:hover { color: #333; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="card">
-      <img src="/static/logo-small.png" alt="Aegis" style="height: 28px; margin-bottom: 24px;">
+  <canvas id="bg"></canvas>
 
-      <% if (!inviteCode) { %>
-        <!-- Invite code entry -->
+  <div class="overlay">
+    <% if (!inviteCode) { %>
+      <!-- Code entry -->
+      <div class="code-entry">
         <h1>Enter invite code</h1>
-        <p class="subtitle">You need an invite code to create an account</p>
+        <p>You need an invite code to create an account</p>
 
         <% if (typeof error !== 'undefined' && error) { %>
-          <div class="error-message"><%= error %></div>
+          <div class="error-inline"><%= error %></div>
         <% } %>
 
         <form action="/register" method="get">
           <div class="form-group">
-            <label for="invite">Invite code</label>
-            <input
-              type="text"
-              id="invite"
-              name="invite"
-              placeholder="Enter your invite code"
-              required
-              autofocus
-            >
+            <input type="text" id="invite" name="invite" placeholder="Paste your invite code" required autofocus>
           </div>
-          <button type="submit" class="btn btn-primary">Continue</button>
+          <button type="submit" class="btn-continue">Continue</button>
         </form>
-
-        <div class="footer-text">
-          Already have an account? <a href="/login">Sign in</a>
+        <div class="footer-text" style="margin-top: 20px;">
+          Already have an account? <a href="/panel/login">Sign in</a>
         </div>
+      </div>
 
-      <% } else { %>
-        <!-- Registration form -->
-        <h1>Create account</h1>
-        <% if (invite) { %>
-          <div class="invite-badge">Invited<%= invite.email ? ` as ${invite.email}` : '' %></div>
+    <% } else { %>
+      <!-- Landing page -->
+      <div class="landing" id="landing">
+        <h1><%= invite?.title || 'You\'re invited' %></h1>
+        <% if (invite?.description) { %>
+          <p><%= invite.description %></p>
+        <% } else { %>
+          <p>Create your account to get started</p>
         <% } %>
+        <button class="accept-btn" id="acceptBtn">Accept Invite</button>
+      </div>
+
+      <!-- Registration form (hidden initially) -->
+      <div class="form-card hidden" id="formCard">
+        <h2>Create account</h2>
         <p class="subtitle">Enter your details to get started</p>
 
-        <div id="error" class="error-message hidden"></div>
-        <div id="success" class="success-message hidden"></div>
+        <div id="error" class="error-message"></div>
+        <div id="success" class="success-message"></div>
 
         <form id="registerForm">
           <input type="hidden" name="inviteCode" value="<%= inviteCode %>">
@@ -201,7 +354,7 @@
               placeholder="you@example.com"
               required
               autocomplete="email"
-              <%= invite?.email ? 'readonly' : 'autofocus' %>
+              <%= invite?.email ? 'readonly' : '' %>
             >
           </div>
 
@@ -218,62 +371,154 @@
             >
           </div>
 
-          <button type="submit" class="btn btn-primary" id="submitBtn">
-            Create account
-          </button>
+          <button type="submit" class="btn-submit" id="submitBtn">Create account</button>
         </form>
 
+        <a class="back-link" id="backBtn">Back</a>
+
         <div class="footer-text">
-          Already have an account? <a href="/login">Sign in</a>
+          Already have an account? <a href="/panel/login">Sign in</a>
         </div>
-      <% } %>
-    </div>
+      </div>
+    <% } %>
   </div>
 
-  <% if (inviteCode) { %>
   <script>
-    const form = document.getElementById('registerForm');
-    const errorDiv = document.getElementById('error');
-    const successDiv = document.getElementById('success');
-    const submitBtn = document.getElementById('submitBtn');
+    // Animated background canvas
+    (function() {
+      const canvas = document.getElementById('bg');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      errorDiv.classList.add('hidden');
-      successDiv.classList.add('hidden');
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Creating account...';
+      let time = 0;
+      let animId = null;
 
-      const data = {
-        email: form.email.value,
-        password: form.password.value,
-        inviteCode: form.querySelector('[name="inviteCode"]').value,
-      };
+      function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
 
-      try {
-        const res = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
-        });
+      function noise(x, y, t) {
+        const n = Math.sin(x * 0.01 + t) * Math.cos(y * 0.01 + t) +
+                  Math.sin(x * 0.015 - t) * Math.cos(y * 0.005 + t);
+        return (n + 1) / 2;
+      }
 
-        const result = await res.json();
+      function animate() {
+        time += 0.0005;
+        const w = canvas.width;
+        const h = canvas.height;
 
-        if (!res.ok) {
-          throw new Error(result.error || 'Registration failed');
+        ctx.fillStyle = '#F0EEE6';
+        ctx.fillRect(0, 0, w, h);
+
+        const numLines = Math.max(30, Math.floor(h / 14));
+        const lineSpacing = h / numLines;
+
+        for (let i = 0; i < numLines; i++) {
+          const y = i * lineSpacing + lineSpacing / 2;
+
+          ctx.beginPath();
+          ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+          ctx.lineWidth = 1;
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+
+          for (let x = 0; x < w; x += 8) {
+            const val = noise(x, y, time);
+            if (val > 0.5) {
+              const barW = 3 + val * 10;
+              const barH = 2 + val * 3;
+              const ax = x + Math.sin(time + y * 0.0375) * 20 * val;
+              ctx.fillStyle = '#000000';
+              ctx.fillRect(ax - barW / 2, y - barH / 2, barW, barH);
+            }
+          }
         }
 
-        successDiv.textContent = result.message || 'Account created successfully.';
-        successDiv.classList.remove('hidden');
-        form.classList.add('hidden');
-      } catch (err) {
-        errorDiv.textContent = err.message;
-        errorDiv.classList.remove('hidden');
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Create account';
+        animId = requestAnimationFrame(animate);
       }
-    });
+
+      window.addEventListener('resize', resize);
+      resize();
+      animate();
+    })();
+
+    <% if (inviteCode) { %>
+    // Landing -> Form transition
+    (function() {
+      const landing = document.getElementById('landing');
+      const formCard = document.getElementById('formCard');
+      const acceptBtn = document.getElementById('acceptBtn');
+      const backBtn = document.getElementById('backBtn');
+
+      function showForm() {
+        landing.classList.add('hidden');
+        setTimeout(function() {
+          formCard.classList.remove('hidden');
+          var emailInput = document.getElementById('email');
+          if (emailInput && !emailInput.readOnly) emailInput.focus();
+          else document.getElementById('password').focus();
+        }, 300);
+      }
+
+      function showLanding() {
+        formCard.classList.add('hidden');
+        setTimeout(function() {
+          landing.classList.remove('hidden');
+        }, 300);
+      }
+
+      acceptBtn.addEventListener('click', showForm);
+      backBtn.addEventListener('click', showLanding);
+
+      // Registration form handler
+      var form = document.getElementById('registerForm');
+      var errorDiv = document.getElementById('error');
+      var successDiv = document.getElementById('success');
+      var submitBtn = document.getElementById('submitBtn');
+
+      form.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        errorDiv.classList.remove('visible');
+        successDiv.classList.remove('visible');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Creating account...';
+
+        var data = {
+          email: form.email.value,
+          password: form.password.value,
+          inviteCode: form.querySelector('[name="inviteCode"]').value,
+        };
+
+        try {
+          var res = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+          });
+
+          var result = await res.json();
+
+          if (!res.ok) {
+            throw new Error(result.error || 'Registration failed');
+          }
+
+          successDiv.textContent = result.message || 'Account created successfully.';
+          successDiv.classList.add('visible');
+          form.style.display = 'none';
+          backBtn.style.display = 'none';
+        } catch (err) {
+          errorDiv.textContent = err.message;
+          errorDiv.classList.add('visible');
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Create account';
+        }
+      });
+    })();
+    <% } %>
   </script>
-  <% } %>
 </body>
 </html>
