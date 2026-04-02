@@ -63,6 +63,32 @@ export async function createOidcProvider(): Promise<Provider> {
   const consentPrompt = policy.get('consent');
   consentPrompt!.checks.remove('native_client_prompt');
 
+  // Guard: if the session has an accountId but findAccount returns undefined
+  // (user deleted/disabled), the login 'no_session' check still passes since
+  // session.accountId is truthy. But ctx.oidc.account is falsy, so load_grant
+  // never sets ctx.oidc.grant, and the consent checks crash with:
+  //   TypeError: Cannot read properties of undefined (reading 'getOIDCScopeEncountered')
+  // Fix: add a login check that requires re-authentication when account can't
+  // be resolved. Since prompts are evaluated sequentially, triggering login
+  // prevents the consent checks from ever running.
+  const { Check } = interactionPolicy as any;
+  if (Check) {
+    const loginPrompt = policy.get('login');
+    loginPrompt!.checks.add(
+      new Check(
+        'account_not_found',
+        'previously authenticated account no longer exists',
+        'login_required',
+        (ctx: any) => {
+          if (ctx.oidc.session?.accountId && !ctx.oidc.account) {
+            return Check.REQUEST_PROMPT;
+          }
+          return Check.NO_NEED_TO_PROMPT;
+        },
+      ),
+    );
+  }
+
   const configuration: Configuration = {
     adapter: SQLiteAdapter,
 
