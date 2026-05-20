@@ -140,13 +140,14 @@ export function deleteApiKey(id: string): void {
 export function hasScope(apiKey: ApiKey, requiredScope: string): boolean {
   const scopes = JSON.parse(apiKey.scopes) as string[];
 
-  // Check for wildcard
-  if (scopes.includes('*')) return true;
+  // `*` is a legacy synonym for `admin:*`. Renamed because a bare `*` in the
+  // admin UI was easy to grant accidentally; `admin:*` makes the intent
+  // explicit. Both names are still accepted on validation.
+  if (scopes.includes('admin:*') || scopes.includes('*')) return true;
 
-  // Check for exact match
   if (scopes.includes(requiredScope)) return true;
 
-  // Check for prefix match (e.g., 'user:*' matches 'user:read')
+  // Prefix match (e.g., `user:*` matches `user:read`)
   const [resource] = requiredScope.split(':');
   if (scopes.includes(`${resource}:*`)) return true;
 

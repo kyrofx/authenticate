@@ -98,7 +98,7 @@ export function enableTotp(
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
 
-  const encryptedSecret = encrypt(secret);
+  const encryptedSecret = encrypt(secret, 'totp-secret');
   const hashedCodes = recoveryCodes.map(hashRecoveryCode);
 
   db.prepare(`
@@ -127,7 +127,7 @@ export function disableTotp(userId: string): void {
 
 export function getDecryptedTotpSecret(user: User): string | null {
   if (!user.totp_secret) return null;
-  return decryptIfEncrypted(user.totp_secret);
+  return decryptIfEncrypted(user.totp_secret, 'totp-secret');
 }
 
 export function verifyRecoveryCode(user: User, code: string): boolean {

@@ -4,6 +4,7 @@ import * as jose from 'jose';
 import fs from 'fs';
 import path from 'path';
 import { validateApiKey, hasScope } from '../services/apikey.service.js';
+import { apiKeyRateLimit } from '../middleware/rate-limit.middleware.js';
 import {
   getUserById,
   getUserByEmail,
@@ -62,7 +63,8 @@ function requireScope(scope: string) {
   };
 }
 
-// Apply API key auth to all routes
+// Apply API key auth + per-key rate limit to all routes
+router.use(apiKeyRateLimit);
 router.use(apiKeyAuth);
 
 /**
@@ -151,26 +153,51 @@ router.get('/users/:id/exists', requireScope('user:read'), (req: Request, res: R
   res.json({ exists: user !== null && !user.is_disabled });
 });
 
+// Cache the imported verification key at module scope so we don't hit the
+// filesystem on every verify-token call.
+let cachedVerificationKey: { key: jose.KeyLike; loadedAt: number } | null = null;
+const VERIFICATION_KEY_TTL_MS = 60 * 60 * 1000;
+
+async function getVerificationKey(): Promise<jose.KeyLike> {
+  const now = Date.now();
+  if (cachedVerificationKey && now - cachedVerificationKey.loadedAt < VERIFICATION_KEY_TTL_MS) {
+    return cachedVerificationKey.key;
+  }
+  const publicKeyPath = path.resolve(config.resolvePath(config.JWT_PUBLIC_KEY_PATH));
+  const publicKeyPem = fs.readFileSync(publicKeyPath, 'utf-8');
+  const key = await jose.importSPKI(publicKeyPem, 'RS256');
+  cachedVerificationKey = { key, loadedAt: now };
+  return key;
+}
+
+const verifyTokenSchema = z.object({
+  token: z.string().min(1).max(8192),
+  // Optional audience the caller expects; if supplied we enforce it.
+  audience: z.string().min(1).max(256).optional(),
+});
+
 /**
  * POST /api/v1/verify-token
  * Verify an access token and return user info
  * Requires scope: token:verify
  */
 router.post('/verify-token', requireScope('token:verify'), async (req: Request, res: Response) => {
-  const { token } = req.body;
-
-  if (!token) {
-    res.status(400).json({ error: 'Token is required' });
+  const parsed = verifyTokenSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid input', details: parsed.error.errors });
     return;
   }
+  const { token, audience } = parsed.data;
 
   try {
-    const publicKeyPath = path.resolve(config.resolvePath(config.JWT_PUBLIC_KEY_PATH));
-    const publicKeyPem = fs.readFileSync(publicKeyPath, 'utf-8');
-    const publicKey = await jose.importSPKI(publicKeyPem, 'RS256');
+    const publicKey = await getVerificationKey();
 
     const { payload } = await jose.jwtVerify(token, publicKey, {
       issuer: config.OIDC_ISSUER,
+      // Pin the algorithm explicitly — protects against accidental acceptance
+      // of `alg: none` or HS256 if a future jose change relaxes the default.
+      algorithms: ['RS256'],
+      ...(audience ? { audience } : {}),
     });
 
     res.json({

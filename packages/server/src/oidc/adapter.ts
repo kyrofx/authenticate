@@ -200,3 +200,32 @@ export function cleanupExpiredPayloads(): number {
 
   return result.changes;
 }
+
+// Revoke every OIDC grant (and therefore every refresh token / access token
+// bound to those grants) belonging to a given account. Used by
+// "sign out everywhere" so dashboard sign-out also kills relying-party
+// access.
+export function revokeAllUserOidcGrants(userId: string): number {
+  const db = getDb();
+  // Grant payloads carry their accountId in the JSON payload.
+  const rows = db
+    .prepare("SELECT id FROM oidc_payloads WHERE type = 'Grant' AND json_extract(payload, '$.accountId') = ?")
+    .all(userId) as { id: string }[];
+
+  let revoked = 0;
+  for (const row of rows) {
+    const result = db
+      .prepare('DELETE FROM oidc_payloads WHERE grant_id = ? OR (type = ? AND id = ?)')
+      .run(row.id, 'Grant', row.id);
+    revoked += result.changes;
+  }
+
+  // Also clear refresh tokens / access tokens that reference the user account
+  // directly (defense in depth — should already be covered by grant_id).
+  const cleanup = db
+    .prepare("DELETE FROM oidc_payloads WHERE type IN ('Session','RefreshToken','AccessToken') AND json_extract(payload, '$.accountId') = ?")
+    .run(userId);
+  revoked += cleanup.changes;
+
+  return revoked;
+}

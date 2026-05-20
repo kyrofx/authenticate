@@ -16,6 +16,20 @@ const LOCKOUT_THRESHOLDS = [
   { attempts: 15, duration: 24 * 60 * 60 },
 ];
 
+// Normalize Unicode before storage/comparison so that visually identical
+// identifiers don't collide or spoof each other (e.g. `admin@x.com` vs
+// `admın@x.com` with U+0131, or composed vs decomposed accents).
+function normalizeEmail(value: string): string {
+  return value.normalize('NFC').trim().toLowerCase();
+}
+
+function normalizeUsername(value: string): string {
+  // NFKC folds compatibility variants (full-width Latin, ligatures) so they
+  // can't be used to spoof an existing username. The existing regex still
+  // limits character set to ASCII alphanumerics + `_-`.
+  return value.normalize('NFKC').trim().toLowerCase();
+}
+
 export function getUserRoles(userId: string): string[] {
   const db = getDb();
   const roles = db
@@ -62,7 +76,7 @@ export async function createUser(
 
   const existing = db
     .prepare('SELECT id FROM users WHERE email = ?')
-    .get(email.toLowerCase());
+    .get(normalizeEmail(email));
 
   if (existing) {
     throw new Error('EMAIL_EXISTS');
@@ -83,7 +97,7 @@ export async function createUser(
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     userId,
-    email.toLowerCase(),
+    normalizeEmail(email),
     options.emailVerified ? 1 : 0,
     emailVerificationToken,
     emailVerificationExpires,
@@ -106,7 +120,7 @@ export function getUserByEmail(email: string): User | null {
   return (
     (db
       .prepare('SELECT * FROM users WHERE email = ?')
-      .get(email.toLowerCase()) as User) || null
+      .get(normalizeEmail(email)) as User) || null
   );
 }
 
@@ -348,13 +362,13 @@ export function updateUserProfile(userId: string, input: UpdateProfileInput): Us
     if (input.username) {
       const existing = db
         .prepare('SELECT id FROM users WHERE username = ? AND id != ?')
-        .get(input.username.toLowerCase(), userId);
+        .get(normalizeUsername(input.username), userId);
       if (existing) {
         throw new Error('USERNAME_EXISTS');
       }
     }
     updates.push('username = ?');
-    params.push(input.username ? input.username.toLowerCase() : null);
+    params.push(input.username ? normalizeUsername(input.username) : null);
   }
 
   if (input.display_name !== undefined) {
@@ -414,7 +428,7 @@ export function getUserByUsername(username: string): User | null {
   return (
     (db
       .prepare('SELECT * FROM users WHERE username = ?')
-      .get(username.toLowerCase()) as User) || null
+      .get(normalizeUsername(username)) as User) || null
   );
 }
 

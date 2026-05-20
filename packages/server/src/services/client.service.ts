@@ -39,7 +39,6 @@ export interface CreateClientInput {
   responseTypes?: string[];
   scope?: string;
   tokenEndpointAuthMethod?: string;
-  requirePkce?: boolean;
   isFirstParty?: boolean;
   applicationType?: string;
   accessTokenTtl?: number | null;
@@ -59,7 +58,7 @@ export function createClient(input: CreateClientInput): {
   const id = nanoid();
   const clientId = nanoid(32);
   const clientSecret = nanoid(48);
-  const encryptedSecret = encrypt(clientSecret);
+  const encryptedSecret = encrypt(clientSecret, 'client-secret');
 
   // Determine appropriate response_types from grant_types if not specified
   const grantTypes = input.grantTypes || ['authorization_code', 'refresh_token'];
@@ -98,7 +97,8 @@ export function createClient(input: CreateClientInput): {
     JSON.stringify(responseTypes),
     input.scope || 'openid profile email offline_access',
     authMethod,
-    input.requirePkce !== false ? 1 : 0,
+    // PKCE is always required for authorization_code clients now — no opt-out.
+    1,
     input.isFirstParty ? 1 : 0,
     input.applicationType || 'web',
     input.accessTokenTtl || null,
@@ -147,7 +147,6 @@ export function updateClient(
     responseTypes: string[];
     scope: string;
     tokenEndpointAuthMethod: string;
-    requirePkce: boolean;
     isFirstParty: boolean;
     isDisabled: boolean;
     loginBackgroundUri: string | null;
@@ -204,10 +203,6 @@ export function updateClient(
     fields.push('token_endpoint_auth_method = ?');
     values.push(updates.tokenEndpointAuthMethod);
   }
-  if (updates.requirePkce !== undefined) {
-    fields.push('require_pkce = ?');
-    values.push(updates.requirePkce ? 1 : 0);
-  }
   if (updates.isFirstParty !== undefined) {
     fields.push('is_first_party = ?');
     values.push(updates.isFirstParty ? 1 : 0);
@@ -261,7 +256,7 @@ export function rotateClientSecret(id: string): {
 
   const now = Math.floor(Date.now() / 1000);
   const clientSecret = nanoid(48);
-  const encryptedSecret = encrypt(clientSecret);
+  const encryptedSecret = encrypt(clientSecret, 'client-secret');
 
   db.prepare(
     'UPDATE oauth_clients SET client_secret = ?, updated_at = ? WHERE id = ?'

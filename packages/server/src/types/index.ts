@@ -67,6 +67,7 @@ export interface Session {
   token_hash: string;
   ip_address: string | null;
   user_agent: string | null;
+  client_fingerprint: string | null;
   expires_at: number;
   created_at: number;
   last_used_at: number;

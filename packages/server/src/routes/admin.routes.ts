@@ -3,6 +3,7 @@ import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { nanoid } from 'nanoid';
 import {
   listUsers,
   getUserById,
@@ -93,7 +94,7 @@ const backgroundUpload = multer({
         'image/webp': '.webp',
       };
       const ext = allowedExtensions[file.mimetype] || '.png';
-      cb(null, `${req.params.id}-${Date.now()}${ext}`);
+      cb(null, `${req.params.id}-${nanoid(12)}${ext}`);
     },
   }),
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -141,53 +142,175 @@ const VALID_GRANT_TYPES = [
   'urn:openid:params:grant-type:ciba',
 ] as const;
 
-const VALID_RESPONSE_TYPES = [
-  'code', 'id_token', 'id_token token', 'code id_token',
-  'code token', 'code id_token token', 'none',
-] as const;
+// Only the authorization-code flow is permitted at the AS level. Implicit
+// and hybrid flows (id_token, code id_token, etc.) are deprecated by OAuth 2.1
+// and the Security BCP because tokens leak via the URL fragment.
+const VALID_RESPONSE_TYPES = ['code', 'none'] as const;
+
+// Private IPv4/IPv6 ranges blocked for client-registered callbacks. The
+// `oidc-provider` library will GET jwks_uri and POST to backchannel_logout_uri
+// without restriction, so we filter at registration to prevent SSRF.
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (lower === 'localhost' || lower === 'ip6-localhost' || lower === 'ip6-loopback') return true;
+
+  // IPv4 dotted-quad
+  const v4 = lower.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const o = v4.slice(1).map((n) => Number.parseInt(n, 10));
+    if (o.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b] = o;
+    if (a === 10) return true;
+    if (a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local + AWS/GCP metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a === 0) return true;
+    if (a >= 224) return true; // multicast + reserved
+    return false;
+  }
+
+  // IPv6 (rudimentary)
+  if (lower.includes(':')) {
+    const v6 = lower.replace(/^\[|\]$/g, '');
+    if (v6 === '::1' || v6 === '::' || v6 === '0:0:0:0:0:0:0:1' || v6 === '0:0:0:0:0:0:0:0') return true;
+    if (v6.startsWith('fc') || v6.startsWith('fd')) return true; // ULA fc00::/7
+    if (v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb')) return true; // link-local fe80::/10
+    if (v6.startsWith('::ffff:')) {
+      // IPv4-mapped — recurse
+      return isPrivateOrLoopbackHost(v6.slice(7));
+    }
+    // 6to4 prefix 2002::/16 embeds an IPv4 address in bits 16-47.
+    if (v6.startsWith('2002:')) {
+      const parts = v6.split(':');
+      if (parts.length >= 3) {
+        const hi = parseInt(parts[1], 16);
+        const lo = parseInt(parts[2], 16);
+        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+          const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+          if (isPrivateOrLoopbackHost(dotted)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  return false;
+}
+
+function isSafeExternalHttpsUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'https:') return false;
+    if (u.username || u.password) return false;
+    if (!u.hostname) return false;
+    if (isPrivateOrLoopbackHost(u.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const httpsUrlNoSsrf = z.string().refine(isSafeExternalHttpsUrl, {
+  message: 'Must be an HTTPS URL pointing to a non-private host',
+});
+
+// HTTPS web redirect URI or a custom-scheme native URI (e.g. `myapp://callback`).
+// Rejects http:, javascript:, data:, file:, plus fragments and userinfo.
+const ALLOWED_NATIVE_SCHEMES = /^[a-z][a-z0-9+.-]*:/i;
+function isValidRedirectUri(value: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return false;
+  }
+  if (u.username || u.password) return false;
+  if (u.hash) return false;
+  if (u.protocol === 'https:') {
+    if (!u.hostname) return false;
+    return true;
+  }
+  if (u.protocol === 'http:') {
+    // Allow http only for localhost loopback (RFC 8252 §7.3 native apps).
+    return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  }
+  // Native custom schemes (e.g. com.example.app:/callback) — must not be a
+  // dangerous scheme. Reject javascript:, data:, file:, vbscript:.
+  const proto = u.protocol.toLowerCase();
+  if (proto === 'javascript:' || proto === 'data:' || proto === 'file:' || proto === 'vbscript:') return false;
+  return ALLOWED_NATIVE_SCHEMES.test(value);
+}
+
+const redirectUriField = z.string().refine(isValidRedirectUri, {
+  message: 'Each redirect_uri must be https://, http://localhost, or a non-dangerous custom scheme. No fragments or userinfo.',
+});
+
+const postLogoutUriField = z.string().refine(
+  (v) => {
+    try {
+      const u = new URL(v);
+      if (u.protocol !== 'https:') {
+        return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
+      }
+      return !u.username && !u.password && !u.hash;
+    } catch {
+      return false;
+    }
+  },
+  { message: 'post_logout_redirect_uri must be HTTPS (or http://localhost)' }
+);
 
 const VALID_AUTH_METHODS = [
   'client_secret_basic', 'client_secret_post', 'client_secret_jwt',
   'private_key_jwt', 'none',
 ] as const;
 
+const httpsOnlyUrl = z.string().url().refine(
+  (v) => {
+    try { return new URL(v).protocol === 'https:'; } catch { return false; }
+  },
+  { message: 'URL must use HTTPS' }
+);
+
 const createClientSchema = z.object({
   name: z.string().min(1).max(255),
-  description: z.string().optional(),
-  logoUri: z.string().url().optional(),
-  redirectUris: z.array(z.string()).min(1),
-  postLogoutRedirectUris: z.array(z.string().url()).optional(),
+  description: z.string().max(2000).optional(),
+  logoUri: httpsOnlyUrl.optional(),
+  redirectUris: z.array(redirectUriField).min(1),
+  postLogoutRedirectUris: z.array(postLogoutUriField).optional(),
   grantTypes: z.array(z.enum(VALID_GRANT_TYPES)).optional(),
   responseTypes: z.array(z.enum(VALID_RESPONSE_TYPES)).optional(),
-  scope: z.string().optional(),
+  scope: z.string().max(1024).optional(),
   tokenEndpointAuthMethod: z.enum(VALID_AUTH_METHODS).optional(),
-  requirePkce: z.boolean().optional(),
   isFirstParty: z.boolean().optional(),
   applicationType: z.enum(['web', 'native']).optional(),
   accessTokenTtl: z.number().int().min(60).max(86400).nullable().optional(),
   refreshTokenTtl: z.number().int().min(3600).max(31536000).nullable().optional(),
-  jwksUri: z.string().url().nullable().optional(),
-  backchannelLogoutUri: z.string().url().nullable().optional(),
+  // jwks_uri / backchannel_logout_uri are fetched/POSTed by oidc-provider;
+  // restrict to HTTPS + non-private hostnames to prevent SSRF.
+  jwksUri: httpsUrlNoSsrf.nullable().optional(),
+  backchannelLogoutUri: httpsUrlNoSsrf.nullable().optional(),
 });
 
 const updateClientSchema = z.object({
   name: z.string().min(1).max(255).optional(),
-  description: z.string().optional(),
-  logoUri: z.string().url().optional(),
-  redirectUris: z.array(z.string()).optional(),
-  postLogoutRedirectUris: z.array(z.string().url()).optional(),
+  description: z.string().max(2000).optional(),
+  logoUri: httpsOnlyUrl.optional(),
+  redirectUris: z.array(redirectUriField).optional(),
+  postLogoutRedirectUris: z.array(postLogoutUriField).optional(),
   grantTypes: z.array(z.enum(VALID_GRANT_TYPES)).optional(),
   responseTypes: z.array(z.enum(VALID_RESPONSE_TYPES)).optional(),
-  scope: z.string().optional(),
+  scope: z.string().max(1024).optional(),
   tokenEndpointAuthMethod: z.enum(VALID_AUTH_METHODS).optional(),
-  requirePkce: z.boolean().optional(),
   isFirstParty: z.boolean().optional(),
   isDisabled: z.boolean().optional(),
   applicationType: z.enum(['web', 'native']).optional(),
   accessTokenTtl: z.number().int().min(60).max(86400).nullable().optional(),
   refreshTokenTtl: z.number().int().min(3600).max(31536000).nullable().optional(),
-  jwksUri: z.string().url().nullable().optional(),
-  backchannelLogoutUri: z.string().url().nullable().optional(),
+  jwksUri: httpsUrlNoSsrf.nullable().optional(),
+  backchannelLogoutUri: httpsUrlNoSsrf.nullable().optional(),
 });
 
 const analyticsQuerySchema = z.object({
