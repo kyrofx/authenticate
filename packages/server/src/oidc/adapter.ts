@@ -207,25 +207,33 @@ export function cleanupExpiredPayloads(): number {
 // access.
 export function revokeAllUserOidcGrants(userId: string): number {
   const db = getDb();
-  // Grant payloads carry their accountId in the JSON payload.
-  const rows = db
-    .prepare("SELECT id FROM oidc_payloads WHERE type = 'Grant' AND json_extract(payload, '$.accountId') = ?")
-    .all(userId) as { id: string }[];
+  // Single transaction: collapse the previous N+1 per-grant delete loop into
+  // two set-based DELETEs against a sub-select on accountId. better-sqlite3 is
+  // synchronous, and the original loop blocked the event loop for users with
+  // many issued grants.
+  const txn = db.transaction((accountId: string) => {
+    const tokensByGrant = db
+      .prepare(`
+        DELETE FROM oidc_payloads
+        WHERE grant_id IN (
+          SELECT id FROM oidc_payloads
+          WHERE type = 'Grant' AND json_extract(payload, '$.accountId') = ?
+        )
+      `)
+      .run(accountId);
 
-  let revoked = 0;
-  for (const row of rows) {
-    const result = db
-      .prepare('DELETE FROM oidc_payloads WHERE grant_id = ? OR (type = ? AND id = ?)')
-      .run(row.id, 'Grant', row.id);
-    revoked += result.changes;
-  }
+    const grants = db
+      .prepare("DELETE FROM oidc_payloads WHERE type = 'Grant' AND json_extract(payload, '$.accountId') = ?")
+      .run(accountId);
 
-  // Also clear refresh tokens / access tokens that reference the user account
-  // directly (defense in depth — should already be covered by grant_id).
-  const cleanup = db
-    .prepare("DELETE FROM oidc_payloads WHERE type IN ('Session','RefreshToken','AccessToken') AND json_extract(payload, '$.accountId') = ?")
-    .run(userId);
-  revoked += cleanup.changes;
+    // Defense in depth: any payload that references the account directly
+    // (Session / RefreshToken / AccessToken without a grant_id back-reference).
+    const direct = db
+      .prepare("DELETE FROM oidc_payloads WHERE type IN ('Session','RefreshToken','AccessToken') AND json_extract(payload, '$.accountId') = ?")
+      .run(accountId);
 
-  return revoked;
+    return tokensByGrant.changes + grants.changes + direct.changes;
+  });
+
+  return txn(userId) as number;
 }

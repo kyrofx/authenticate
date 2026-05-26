@@ -4,6 +4,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { nanoid } from 'nanoid';
+import { isSafeExternalHttpsUrl } from '../utils/ip.js';
 import {
   listUsers,
   getUserById,
@@ -146,71 +147,6 @@ const VALID_GRANT_TYPES = [
 // and hybrid flows (id_token, code id_token, etc.) are deprecated by OAuth 2.1
 // and the Security BCP because tokens leak via the URL fragment.
 const VALID_RESPONSE_TYPES = ['code', 'none'] as const;
-
-// Private IPv4/IPv6 ranges blocked for client-registered callbacks. The
-// `oidc-provider` library will GET jwks_uri and POST to backchannel_logout_uri
-// without restriction, so we filter at registration to prevent SSRF.
-function isPrivateOrLoopbackHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  if (lower === 'localhost' || lower === 'ip6-localhost' || lower === 'ip6-loopback') return true;
-
-  // IPv4 dotted-quad
-  const v4 = lower.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const o = v4.slice(1).map((n) => Number.parseInt(n, 10));
-    if (o.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
-    const [a, b] = o;
-    if (a === 10) return true;
-    if (a === 127) return true;
-    if (a === 169 && b === 254) return true; // link-local + AWS/GCP metadata
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-    if (a === 0) return true;
-    if (a >= 224) return true; // multicast + reserved
-    return false;
-  }
-
-  // IPv6 (rudimentary)
-  if (lower.includes(':')) {
-    const v6 = lower.replace(/^\[|\]$/g, '');
-    if (v6 === '::1' || v6 === '::' || v6 === '0:0:0:0:0:0:0:1' || v6 === '0:0:0:0:0:0:0:0') return true;
-    if (v6.startsWith('fc') || v6.startsWith('fd')) return true; // ULA fc00::/7
-    if (v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb')) return true; // link-local fe80::/10
-    if (v6.startsWith('::ffff:')) {
-      // IPv4-mapped — recurse
-      return isPrivateOrLoopbackHost(v6.slice(7));
-    }
-    // 6to4 prefix 2002::/16 embeds an IPv4 address in bits 16-47.
-    if (v6.startsWith('2002:')) {
-      const parts = v6.split(':');
-      if (parts.length >= 3) {
-        const hi = parseInt(parts[1], 16);
-        const lo = parseInt(parts[2], 16);
-        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-          const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-          if (isPrivateOrLoopbackHost(dotted)) return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  return false;
-}
-
-function isSafeExternalHttpsUrl(value: string): boolean {
-  try {
-    const u = new URL(value);
-    if (u.protocol !== 'https:') return false;
-    if (u.username || u.password) return false;
-    if (!u.hostname) return false;
-    if (isPrivateOrLoopbackHost(u.hostname)) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const httpsUrlNoSsrf = z.string().refine(isSafeExternalHttpsUrl, {
   message: 'Must be an HTTPS URL pointing to a non-private host',

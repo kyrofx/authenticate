@@ -26,19 +26,24 @@ function uaFamily(userAgent: string | null | undefined): string {
 
 function ipPrefix(ip: string | null | undefined): string {
   if (!ip) return '';
-  if (ip.includes('.')) {
-    // IPv4 → /24
-    const parts = ip.split('.');
+  // Unmap IPv4-mapped IPv6 (::ffff:1.2.3.4) to its v4 form first. Express's
+  // req.ip can switch between the mapped and unmapped form depending on
+  // socket family and `trust proxy` config; bucketing on the mapped form
+  // would invalidate the session whenever that representation changes.
+  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  const normalized = mapped ? mapped[1] : ip;
+  if (!normalized.includes(':') && normalized.includes('.')) {
+    const parts = normalized.split('.');
     if (parts.length === 4) return `${parts[0]}.${parts[1]}.${parts[2]}.0/24`;
-    return ip;
+    return normalized;
   }
-  if (ip.includes(':')) {
+  if (normalized.includes(':')) {
     // IPv6 → /48
-    const colonStripped = ip.split('%')[0];
+    const colonStripped = normalized.split('%')[0];
     const parts = colonStripped.split(':');
     return `${parts.slice(0, 3).join(':')}::/48`;
   }
-  return ip;
+  return normalized;
 }
 
 function computeFingerprint(userAgent: string | null | undefined, ip: string | null | undefined): string {

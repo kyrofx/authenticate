@@ -9,47 +9,9 @@ import { findClient } from './client-adapter.js';
 import { getUserById, getUserByEmail } from '../services/user.service.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { escapeHtml } from '../utils/crypto.js';
+import { isPrivateOrLoopbackHost } from '../utils/ip.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-function isPrivateOrLoopbackHostname(host: string): boolean {
-  const h = host.toLowerCase();
-  if (h === 'localhost' || h === 'ip6-localhost' || h === 'ip6-loopback') return true;
-  const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const [a, b] = v4.slice(1).map((n) => Number.parseInt(n, 10));
-    if (a === 10 || a === 127 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (h.includes(':')) {
-    const v6 = h.replace(/^\[|\]$/g, '');
-    if (v6 === '::1' || v6 === '::' || v6 === '0:0:0:0:0:0:0:1' || v6 === '0:0:0:0:0:0:0:0') return true;
-    if (v6.startsWith('fc') || v6.startsWith('fd')) return true;
-    if (v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb')) return true;
-    if (v6.startsWith('::ffff:')) return isPrivateOrLoopbackHostname(v6.slice(7));
-    // 6to4 prefix 2002::/16 embeds an IPv4 address in bits 16-47. An
-    // attacker could write `[2002:a9fe:fefe::1]` to reach 169.254.254.254
-    // (AWS/GCP metadata) via 6to4 routing. Decode and re-check.
-    if (v6.startsWith('2002:')) {
-      const parts = v6.split(':');
-      if (parts.length >= 3) {
-        const hi = parseInt(parts[1], 16);
-        const lo = parseInt(parts[2], 16);
-        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-          const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-          if (isPrivateOrLoopbackHostname(dotted)) return true;
-        }
-      }
-    }
-    return false;
-  }
-  return false;
-}
 
 function computeJwkThumbprint(jwk: crypto.JsonWebKey): string {
   // RFC 7638 JWK thumbprint: SHA-256 of canonical JSON with required members in order.
@@ -653,7 +615,7 @@ export async function createOidcProvider(): Promise<Provider> {
       if (url.protocol !== 'https:') {
         throw new Error(`oidc-provider outbound request blocked: non-HTTPS scheme (${url.protocol})`);
       }
-      if (isPrivateOrLoopbackHostname(host)) {
+      if (isPrivateOrLoopbackHost(host)) {
         throw new Error(`oidc-provider outbound request blocked: private/loopback host (${host})`);
       }
       // Set a short timeout via AbortSignal so a slow target host can't tie

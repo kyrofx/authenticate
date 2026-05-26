@@ -17,11 +17,22 @@ export function findClient(clientId: string): ClientMetadata | undefined {
   // carrying a legacy `id_token` or `code token` entry causes
   // `invalid_client_metadata` at authorize time. We don't migrate the row —
   // we just don't surface the banned entries to oidc-provider.
+  //
+  // If the filter strips everything (client was implicit-only), we refuse to
+  // surface a synthesized `['code']` shim — the admin should explicitly
+  // re-register the client. Failing loudly here avoids silently changing the
+  // flow a client expects.
   const storedResponseTypes = JSON.parse(client.response_types) as string[];
   const allowedResponseTypes: ResponseType[] = storedResponseTypes.filter(
     (rt): rt is ResponseType => rt === 'code' || rt === 'none',
   );
-  if (allowedResponseTypes.length === 0) allowedResponseTypes.push('code');
+  if (allowedResponseTypes.length === 0) {
+    console.warn(
+      `findClient: dropping client ${client.client_id} — every stored response_type ` +
+      `(${JSON.stringify(storedResponseTypes)}) was disallowed. Re-register with response_types=['code'].`
+    );
+    return undefined;
+  }
 
   const metadata: ClientMetadata = {
     client_id: client.client_id,
