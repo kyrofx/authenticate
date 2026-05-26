@@ -1,5 +1,6 @@
 import rateLimit, { type Options } from 'express-rate-limit';
 import type { Request, Response } from 'express';
+import crypto from 'crypto';
 import { config } from '../config.js';
 
 function rateLimitHandler(message: string) {
@@ -67,4 +68,37 @@ export const strictRateLimit = rateLimit({
   legacyHeaders: false,
   handler: rateLimitHandler('Too many attempts, please try again in an hour.'),
   keyGenerator: getClientIpKey,
+});
+
+// Per-IP rate limit for unauthenticated public lookups (e.g. /avatar/:id).
+// Tighter than the global limit so a single IP can't enumerate accounts.
+export const avatarRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: false,
+  legacyHeaders: false,
+  handler: rateLimitHandler('Too many requests, please try again later.'),
+  keyGenerator: getClientIpKey,
+});
+
+// Per-API-key rate limit. A leaked `admin:*` key shouldn't be able to
+// exhaust the AS budget by riding the IP limit alone.
+export const apiKeyRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 600,
+  standardHeaders: false,
+  legacyHeaders: false,
+  handler: rateLimitHandler('API key rate limit exceeded.'),
+  keyGenerator: (req) => {
+    const auth = req.headers.authorization;
+    if (auth && auth.startsWith('Bearer ')) {
+      // Hash so the raw key never lands in rate-limit memory or logs.
+      const fp = crypto
+        .createHash('sha256')
+        .update(auth.slice(7))
+        .digest('hex');
+      return `apikey:${fp}`;
+    }
+    return getClientIpKey(req);
+  },
 });

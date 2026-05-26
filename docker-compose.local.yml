@@ -12,7 +12,10 @@ services:
       - OIDC_ISSUER=http://localhost:3000
       - OIDC_COOKIE_KEYS=local-dev-cookie-key-1,local-dev-cookie-key-2
       - ADMIN_SESSION_SECRET=local-dev-session-secret-32chars!
-      - CORS_ORIGINS=*
+      # CORS hardening (Finding 10) rejects bare `*` because the combination
+      # of `*` + `credentials: true` is a foot-gun. List explicit origins
+      # for local dev.
+      - CORS_ORIGINS=http://localhost:5173,http://localhost:3000
       - INSECURE_COOKIES=true
       - ADMIN_EMAIL=admin@example.com
       - ADMIN_PASSWORD=admin123

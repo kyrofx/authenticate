@@ -9,11 +9,32 @@ import { findClient } from './client-adapter.js';
 import { getUserById, getUserByEmail } from '../services/user.service.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { escapeHtml } from '../utils/crypto.js';
+import { isPrivateOrLoopbackHost } from '../utils/ip.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function computeJwkThumbprint(jwk: crypto.JsonWebKey): string {
+  // RFC 7638 JWK thumbprint: SHA-256 of canonical JSON with required members in order.
+  const required: Record<string, string> = {};
+  if (jwk.kty === 'RSA') {
+    required.e = jwk.e as string;
+    required.kty = jwk.kty;
+    required.n = jwk.n as string;
+  } else if (jwk.kty === 'EC') {
+    required.crv = jwk.crv as string;
+    required.kty = jwk.kty;
+    required.x = jwk.x as string;
+    required.y = jwk.y as string;
+  } else {
+    required.kty = jwk.kty as string;
+  }
+  const canonical = JSON.stringify(required);
+  return crypto.createHash('sha256').update(canonical).digest('base64url');
+}
+
 async function loadJwksAsync(): Promise<{ keys: crypto.JsonWebKey[] }> {
   const privateKeyPath = config.resolvePath(config.JWT_PRIVATE_KEY_PATH);
+  const publicKeyPath = config.resolvePath(config.JWT_PUBLIC_KEY_PATH);
 
   if (!fs.existsSync(privateKeyPath)) {
     console.log('Generating new RSA key pair...');
@@ -23,32 +44,42 @@ async function loadJwksAsync(): Promise<{ keys: crypto.JsonWebKey[] }> {
 
     const keyDir = path.dirname(privateKeyPath);
     if (!fs.existsSync(keyDir)) {
-      fs.mkdirSync(keyDir, { recursive: true });
+      fs.mkdirSync(keyDir, { recursive: true, mode: 0o700 });
     }
 
     fs.writeFileSync(
       privateKeyPath,
-      privateKey.export({ type: 'pkcs8', format: 'pem' })
+      privateKey.export({ type: 'pkcs8', format: 'pem' }),
+      { mode: 0o600 }
     );
     fs.writeFileSync(
-      config.resolvePath(config.JWT_PUBLIC_KEY_PATH),
-      publicKey.export({ type: 'spki', format: 'pem' })
+      publicKeyPath,
+      publicKey.export({ type: 'spki', format: 'pem' }),
+      { mode: 0o644 }
     );
+    // Some platforms ignore mode on file creation; enforce explicitly.
+    try { fs.chmodSync(privateKeyPath, 0o600); } catch {}
+    try { fs.chmodSync(publicKeyPath, 0o644); } catch {}
     console.log('Key pair generated');
+  } else {
+    // Tighten permissions on an existing private key written by an older build.
+    try { fs.chmodSync(privateKeyPath, 0o600); } catch {}
   }
 
   const privateKeyPem = fs.readFileSync(privateKeyPath, 'utf-8');
   const keyObject = crypto.createPrivateKey(privateKeyPem);
   const jwk = keyObject.export({ format: 'jwk' });
+  const kid = computeJwkThumbprint(jwk);
 
+  // The legacy hardcoded kid is published as a second entry pointing at the
+  // same key material. Without this, every token issued before this change
+  // would fail verification on restart because the JWKS would no longer
+  // advertise `main-signing-key`. Drop the alias once any RP that had cached
+  // the JWKS has rolled their cache (typical TTL: 1 hour).
   return {
     keys: [
-      {
-        ...jwk,
-        use: 'sig',
-        alg: 'RS256',
-        kid: 'main-signing-key',
-      },
+      { ...jwk, use: 'sig', alg: 'RS256', kid },
+      { ...jwk, use: 'sig', alg: 'RS256', kid: 'main-signing-key' },
     ],
   };
 }
@@ -140,15 +171,10 @@ export async function createOidcProvider(): Promise<Provider> {
       profile: ['name', 'preferred_username', 'given_name', 'family_name', 'picture'],
     },
 
-    responseTypes: [
-      'code',
-      'id_token',
-      'id_token token',
-      'code id_token',
-      'code token',
-      'code id_token token',
-      'none',
-    ],
+    // Implicit and hybrid response types that emit tokens in the URL fragment
+    // are deprecated by OAuth 2.1 / Security BCP — they leak via referer, cache,
+    // and browser history. Only the auth-code flow is permitted.
+    responseTypes: ['code', 'none'],
 
     features: {
       devInteractions: { enabled: false },
@@ -160,6 +186,7 @@ export async function createOidcProvider(): Promise<Provider> {
         charset: 'base-20',
         mask: '****-****',
         successSource: async (ctx) => {
+          const nonce = escapeHtml((ctx.res as any)?.locals?.cspNonce || '');
           ctx.body = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -169,7 +196,7 @@ export async function createOidcProvider(): Promise<Provider> {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
-  <style>
+  <style nonce="${nonce}">
     :root { --bg-base: #0a0a0a; --bg-surface: #111111; --fg-default: #fafafa; --fg-muted: #a1a1a1; --border-default: #262626; --accent: #f97316; --radius-md: 4px; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Inter', system-ui, sans-serif; background-color: var(--bg-base); color: var(--fg-default); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; line-height: 1.5; }
@@ -192,6 +219,7 @@ export async function createOidcProvider(): Promise<Provider> {
 </html>`;
         },
         userCodeInputSource: async (ctx, form, _out, _err) => {
+          const nonce = escapeHtml((ctx.res as any)?.locals?.cspNonce || '');
           ctx.body = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -201,7 +229,7 @@ export async function createOidcProvider(): Promise<Provider> {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
-  <style>
+  <style nonce="${nonce}">
     :root { --bg-base: #0a0a0a; --bg-surface: #111111; --bg-subtle: #1f1f1f; --fg-default: #fafafa; --fg-muted: #a1a1a1; --border-default: #262626; --accent: #f97316; --accent-hover: #ea580c; --accent-fg: #0a0a0a; --radius-sm: 2px; --radius-md: 4px; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Inter', system-ui, sans-serif; background-color: var(--bg-base); color: var(--fg-default); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; line-height: 1.5; }
@@ -249,6 +277,7 @@ export async function createOidcProvider(): Promise<Provider> {
       rpInitiatedLogout: {
         enabled: true,
         logoutSource: async (ctx, form) => {
+          const nonce = escapeHtml((ctx.res as any)?.locals?.cspNonce || '');
           ctx.body = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -258,7 +287,7 @@ export async function createOidcProvider(): Promise<Provider> {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
-  <style>
+  <style nonce="${nonce}">
     :root {
       --bg-base: #0a0a0a;
       --bg-surface: #111111;
@@ -340,6 +369,7 @@ export async function createOidcProvider(): Promise<Provider> {
 </html>`;
         },
         postLogoutSuccessSource: async (ctx) => {
+          const nonce = escapeHtml((ctx.res as any)?.locals?.cspNonce || '');
           ctx.body = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -349,7 +379,7 @@ export async function createOidcProvider(): Promise<Provider> {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
-  <style>
+  <style nonce="${nonce}">
     :root {
       --bg-base: #0a0a0a;
       --bg-surface: #111111;
@@ -413,16 +443,16 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     pkce: {
+      // PKCE is required for every authorization_code client. No opt-out — the
+      // legacy `require_pkce: false` escape hatch was removed.
       required: (_ctx, client) => {
-        // PKCE required for authorization_code grant unless the client explicitly opted out
         const grantTypes: string[] = client.grantTypes || [];
-        // If client only does implicit or device, PKCE isn't applicable
-        if (!grantTypes.includes('authorization_code')) return false;
-        // Check if client metadata says require_pkce
-        return (client as any).require_pkce !== false;
+        return grantTypes.includes('authorization_code');
       },
       methods: ['S256'],
     },
+
+    rotateRefreshToken: true,
 
     cookies: {
       names: {
@@ -475,10 +505,12 @@ export async function createOidcProvider(): Promise<Provider> {
         }
       }
 
-      // Auto-approve consent for first-party clients
+      // Auto-approve consent for first-party clients only. application_type
+      // is a UI hint (native vs web) and is NOT a trust signal — any admin can
+      // tick "native" on a third-party client.
       const dbClient = getClientByClientId(clientId);
 
-      if (dbClient && (dbClient.is_first_party || dbClient.application_type === 'native')) {
+      if (dbClient && dbClient.is_first_party) {
         const grant = new ctx.oidc.provider.Grant({
           accountId: ctx.oidc.session!.accountId,
           clientId,
@@ -509,6 +541,7 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     renderError: async (ctx, out, _error) => {
+      const nonce = escapeHtml((ctx.res as any)?.locals?.cspNonce || '');
       ctx.type = 'html';
       ctx.body = `
         <!DOCTYPE html>
@@ -517,7 +550,7 @@ export async function createOidcProvider(): Promise<Provider> {
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>Error</title>
-            <style>
+            <style nonce="${nonce}">
               body {
                 font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                 background-color: #0a0a0a;
@@ -564,7 +597,7 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     extraClientMetadata: {
-      properties: ['logo_uri', 'require_pkce'],
+      properties: ['logo_uri'],
     },
 
     enabledJWA: {
@@ -572,13 +605,39 @@ export async function createOidcProvider(): Promise<Provider> {
       idTokenSigningAlgValues: ['RS256', 'ES256'],
       clientAuthSigningAlgValues: ['RS256', 'ES256'],
     },
+
+    // Defense-in-depth SSRF guard. `oidc-provider` calls this hook before
+    // dispatching any outbound request (JWKS fetch, backchannel logout). If
+    // a client's URL slipped past the admin schema validator, we still refuse
+    // to send the request to a private or loopback host.
+    httpOptions: (url) => {
+      const host = (url.hostname || '').toLowerCase();
+      if (url.protocol !== 'https:') {
+        throw new Error(`oidc-provider outbound request blocked: non-HTTPS scheme (${url.protocol})`);
+      }
+      if (isPrivateOrLoopbackHost(host)) {
+        throw new Error(`oidc-provider outbound request blocked: private/loopback host (${host})`);
+      }
+      // Set a short timeout via AbortSignal so a slow target host can't tie
+      // up oidc-provider's request loop.
+      return { signal: AbortSignal.timeout(5000) };
+    },
   };
 
   const provider = new Provider(config.OIDC_ISSUER, configuration);
   provider.proxy = true;
 
-  provider.on('server_error', (_ctx, err) => {
-    console.error('OIDC server error:', err);
+  provider.on('server_error', (ctx, err) => {
+    // Log only safe fields; oidc-provider errors can attach request bodies,
+    // tokens, or headers, none of which belong in logs.
+    const safe = {
+      name: (err as any)?.name,
+      message: (err as any)?.message,
+      error: (err as any)?.error,
+      error_description: (err as any)?.error_description,
+      route: ctx?.oidc?.route,
+    };
+    console.error('OIDC server error:', JSON.stringify(safe));
   });
 
   const originalFindClient = provider.Client.find.bind(provider.Client);

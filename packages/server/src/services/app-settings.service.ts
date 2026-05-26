@@ -78,7 +78,12 @@ export function isOriginAllowed(origin: string, patterns: string[]): boolean {
   for (const rawPattern of patterns) {
     const pattern = rawPattern.trim().replace(/\/+$/, '');
     if (!pattern) continue;
-    if (pattern === '*') return true;
+    // Bare `*` would allow every origin with credentials: true — refuse.
+    // Use an explicit list, or `https://*.example.com` for subdomain wildcards.
+    if (pattern === '*') {
+      console.warn('CORS pattern "*" is disabled — set explicit origins or scheme+domain wildcards instead.');
+      continue;
+    }
 
     // Exact origin pattern (e.g. https://app.example.com)
     if (/^[a-z]+:\/\//i.test(pattern) && !pattern.includes('*')) {

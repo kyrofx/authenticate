@@ -3,6 +3,7 @@ import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { nanoid } from 'nanoid';
 import {
   createUser,
   getUserByEmail,
@@ -65,6 +66,7 @@ import { authRateLimit, emailRateLimit, strictRateLimit } from '../middleware/ra
 import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
+import { revokeAllUserOidcGrants } from '../oidc/adapter.js';
 
 const router = Router();
 
@@ -92,7 +94,8 @@ const avatarUpload = multer({
         'image/webp': '.webp',
       };
       const ext = allowedExtensions[file.mimetype] || '.png';
-      cb(null, `${req.user!.id}-${Date.now()}${ext}`);
+      // Random suffix so the filename isn't enumerable from user_id + Date.now().
+      cb(null, `${req.user!.id}-${nanoid(12)}${ext}`);
     },
   }),
   limits: { fileSize: 2 * 1024 * 1024 },
@@ -116,10 +119,18 @@ const passwordSchema = z.string().min(8).max(128).refine(
   { message: 'Password must contain at least one uppercase letter, one lowercase letter, and one digit' }
 );
 
+// Bound every auth field. Argon2id hashes the entire password input
+// (memory=64MB, time=3, parallelism=4), so without a cap an attacker can
+// burn ~64MB+CPU per request submitting a 100KB password.
+const emailField = z.string().email().max(254); // RFC 5321 SMTP path max
+const passwordInputField = z.string().min(1).max(128);
+const totpCodeField = z.string().max(20);
+const turnstileTokenField = z.string().max(4096);
+
 const registerSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   password: passwordSchema,
-  inviteCode: z.string(),
+  inviteCode: z.string().max(128),
   username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   displayName: z.string().max(100).optional(),
   firstName: z.string().max(50).optional(),
@@ -127,23 +138,23 @@ const registerSchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string(),
-  totpCode: z.string().optional(),
-  turnstileToken: z.string().optional(),
+  email: emailField,
+  password: passwordInputField,
+  totpCode: totpCodeField.optional(),
+  turnstileToken: turnstileTokenField.optional(),
 });
 
 const passwordResetRequestSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
 });
 
 const passwordResetSchema = z.object({
-  token: z.string(),
+  token: z.string().max(256),
   password: passwordSchema,
 });
 
 const changePasswordSchema = z.object({
-  currentPassword: z.string(),
+  currentPassword: passwordInputField,
   newPassword: passwordSchema,
 });
 
@@ -152,7 +163,7 @@ const totpSetupSchema = z.object({
 });
 
 const totpVerifySchema = z.object({
-  code: z.string(),
+  code: totpCodeField,
 });
 
 // Public Turnstile config (just the site key for the frontend)
@@ -213,7 +224,7 @@ router.post('/register', authRateLimit, async (req: Request, res: Response) => {
     }
 
     // If invite is email-locked, verify it matches
-    if (invite.email && invite.email.toLowerCase() !== data.email.toLowerCase()) {
+    if (invite.email && invite.email.normalize('NFC').toLowerCase() !== data.email.normalize('NFC').toLowerCase()) {
       res.status(400).json({ error: 'This invite is for a different email address' });
       return;
     }
@@ -760,15 +771,24 @@ router.delete('/sessions', authMiddleware, (req: Request, res: Response) => {
     const currentSessionId = req.session!.id;
     const revoked = invalidateOtherSessions(req.user!.id, currentSessionId);
 
+    // Also revoke the user's OIDC grants so "sign out everywhere" actually
+    // signs them out everywhere — without this the dashboard session ends but
+    // any refresh tokens issued to relying parties keep working.
+    const grantsRevoked = revokeAllUserOidcGrants(req.user!.id);
+
     createAuditLog({
       userId: req.user!.id,
       action: 'user.sessions_revoke_all',
-      details: { revokedCount: revoked },
+      details: { revokedCount: revoked, grantsRevoked },
       ipAddress: getClientIp(req) || undefined,
       userAgent: getUserAgent(req) || undefined,
     });
 
-    res.json({ message: `Revoked ${revoked} session(s)`, revoked });
+    res.json({
+      message: `Revoked ${revoked} session(s) and ${grantsRevoked} OIDC grant payload(s)`,
+      revoked,
+      grantsRevoked,
+    });
   } catch (error) {
     console.error('Revoke all sessions error:', error);
     res.status(500).json({ error: 'Failed to revoke sessions' });

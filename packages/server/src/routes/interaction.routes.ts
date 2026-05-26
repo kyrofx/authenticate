@@ -1,4 +1,5 @@
 import { Router, Request, Response, urlencoded } from 'express';
+import { z } from 'zod';
 import type Provider from 'oidc-provider';
 import {
   getUserByEmail,
@@ -36,6 +37,48 @@ function renderErrorPage(
   });
 }
 
+// Server-side cache of password-verified interactions awaiting TOTP. Replaces
+// the previous behavior of round-tripping the plaintext password through a
+// hidden DOM field in the rendered login form.
+const pendingTwoFactor = new Map<string, { userId: string; expiresAt: number }>();
+const PENDING_TTL_MS = 5 * 60 * 1000;
+
+function rememberPasswordVerified(uid: string, userId: string): void {
+  pendingTwoFactor.set(uid, { userId, expiresAt: Date.now() + PENDING_TTL_MS });
+}
+
+function consumePasswordVerified(uid: string): string | null {
+  // Consume-on-read: any caller that wants to keep the cached state alive
+  // (e.g. TOTP retry path) must explicitly re-arm via rememberPasswordVerified.
+  // Without this, an unhandled exception between the read and a missing
+  // explicit clear would leave the entry alive for the rest of the TTL, which
+  // is a replay window we don't want.
+  const entry = pendingTwoFactor.get(uid);
+  if (!entry) return null;
+  pendingTwoFactor.delete(uid);
+  if (Date.now() > entry.expiresAt) return null;
+  return entry.userId;
+}
+
+function clearPasswordVerified(uid: string): void {
+  pendingTwoFactor.delete(uid);
+}
+
+// Periodically evict expired entries so the map doesn't grow unboundedly.
+setInterval(() => {
+  const now = Date.now();
+  for (const [uid, entry] of pendingTwoFactor) {
+    if (now > entry.expiresAt) pendingTwoFactor.delete(uid);
+  }
+}, 60 * 1000).unref?.();
+
+const loginBodySchema = z.object({
+  email: z.string().email().max(254).optional(),
+  password: z.string().min(1).max(128).optional(),
+  totpCode: z.string().max(20).optional(),
+  'cf-turnstile-response': z.string().max(4096).optional(),
+});
+
 export function createInteractionRoutes(provider: Provider): Router {
   const router = Router();
   const formParser = urlencoded({ extended: true });
@@ -67,7 +110,6 @@ export function createInteractionRoutes(provider: Provider): Router {
           turnstileSiteKey: turnstile.enabled && !isNativeClient ? turnstile.siteKey : null,
           error: null,
           email: '',
-          password: '',
           requiresTwoFactor: false,
         });
         return;
@@ -127,9 +169,27 @@ export function createInteractionRoutes(provider: Provider): Router {
     }
   });
 
-  router.post('/:uid/login', authRateLimit, emailRateLimit, formParser, async (req: Request, res: Response) => {
+  // formParser MUST run before the rate limiters. authRateLimit and
+  // emailRateLimit derive their bucket key from req.body.email — if the body
+  // isn't parsed yet, every login attempt collapses to the same key
+  // (`${ip}:` for authRateLimit, `email:` globally for emailRateLimit),
+  // which turns emailRateLimit into a global DoS vector instead of a
+  // per-account brute-force defense.
+  router.post('/:uid/login', formParser, authRateLimit, emailRateLimit, async (req: Request, res: Response) => {
     try {
-      const { email, password, totpCode } = req.body;
+      const parsedBody = loginBodySchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).render('error', {
+          statusCode: 400,
+          title: 'Bad Request',
+          message: 'Your login submission was malformed.',
+          detail: 'Please return to the application and try again.',
+          retryUrl: null,
+        });
+        return;
+      }
+      const { email, password, totpCode } = parsedBody.data;
+      const turnstileToken = parsedBody.data['cf-turnstile-response'];
       const ipAddress = getClientIp(req);
       const userAgent = getUserAgent(req);
 
@@ -142,7 +202,7 @@ export function createInteractionRoutes(provider: Provider): Router {
       // Skip Turnstile for native OAuth clients (ASWebAuthenticationSession can't render it)
       const isNativeClient = client?.application_type === 'native';
 
-      const renderError = (error: string, requiresTwoFactor = false) => {
+      const renderError = (error: string, requiresTwoFactor = false, displayEmail = '') => {
         res.render('login', {
           uid,
           clientName: client?.name || 'Application',
@@ -150,21 +210,96 @@ export function createInteractionRoutes(provider: Provider): Router {
           loginBackground: client?.login_background_uri || null,
           turnstileSiteKey: turnstile.enabled && !isNativeClient ? turnstile.siteKey : null,
           error,
-          email,
-          password: requiresTwoFactor ? password : '',
+          email: displayEmail,
           requiresTwoFactor,
         });
       };
 
+      // Detect step 2: an in-flight password-verified state already exists for
+      // this interaction UID. We never re-read the plaintext password from the
+      // client — it was already validated on the first POST.
+      const cachedUserId = consumePasswordVerified(uid);
+
+      if (cachedUserId) {
+        // Step 2: TOTP verification
+        const user = getUserById(cachedUserId);
+        if (!user || user.is_disabled) {
+          clearPasswordVerified(uid);
+          renderError('Session expired, please sign in again');
+          return;
+        }
+        if (!totpCode) {
+          // Re-arm the pending state so the user can retry
+          rememberPasswordVerified(uid, user.id);
+          renderError('Two-factor authentication code required', true);
+          return;
+        }
+
+        const decryptedSecret = getDecryptedTotpSecret(user);
+        const totpValid = decryptedSecret ? verifyTotp(decryptedSecret, totpCode) : false;
+        const recoveryValid = !totpValid && verifyRecoveryCode(user, totpCode);
+
+        if (!totpValid && !recoveryValid) {
+          recordFailedLogin(user);
+          recordLoginEvent({
+            userId: user.id,
+            clientId,
+            success: false,
+            failureReason: 'invalid_totp',
+            ipAddress: ipAddress || undefined,
+            userAgent: userAgent || undefined,
+          });
+          createAuditLog({
+            userId: user.id,
+            action: 'user.login_failed',
+            details: { reason: 'invalid_totp', clientId },
+            ipAddress: ipAddress || undefined,
+            userAgent: userAgent || undefined,
+          });
+          rememberPasswordVerified(uid, user.id);
+          renderError('Invalid two-factor code', true);
+          return;
+        }
+
+        const oauthClient = getClientByClientId(clientId);
+        if (!user.is_admin && oauthClient && !isUserAuthorizedForClient(oauthClient.id, user.id)) {
+          clearPasswordVerified(uid);
+          renderError('Your account is not authorized to use this application');
+          return;
+        }
+
+        clearPasswordVerified(uid);
+        recordSuccessfulLogin(user.id, ipAddress);
+        recordLoginEvent({
+          userId: user.id,
+          clientId,
+          success: true,
+          ipAddress: ipAddress || undefined,
+          userAgent: userAgent || undefined,
+        });
+        createAuditLog({
+          userId: user.id,
+          action: 'user.login',
+          details: { clientId },
+          ipAddress: ipAddress || undefined,
+          userAgent: userAgent || undefined,
+        });
+
+        await provider.interactionFinished(req, res, { login: { accountId: user.id } }, {
+          mergeWithLastSubmission: false,
+        });
+        return;
+      }
+
+      // Step 1: email + password
       if (!email || !password) {
-        renderError('Email and password are required');
+        renderError('Email and password are required', false, email || '');
         return;
       }
 
       if (turnstile.enabled && !isNativeClient) {
-        const turnstileToken = req.body['cf-turnstile-response'];
         if (!turnstileToken) {
-          renderError('Please complete the captcha verification');
+          renderError('Please complete the captcha verification', false, email);
           return;
         }
         try {
@@ -180,12 +315,12 @@ export function createInteractionRoutes(provider: Provider): Router {
           const verifyData = await verifyRes.json() as { success: boolean; 'error-codes'?: string[] };
           if (!verifyData.success) {
             console.error('Turnstile verification failed:', JSON.stringify(verifyData));
-            renderError('Captcha verification failed. Please try again.');
+            renderError('Captcha verification failed. Please try again.', false, email);
             return;
           }
         } catch (err) {
           console.error('Turnstile verification error:', err);
-          renderError('Captcha verification failed. Please try again.');
+          renderError('Captcha verification failed. Please try again.', false, email);
           return;
         }
       }
@@ -199,7 +334,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           ipAddress: ipAddress || undefined,
           userAgent: userAgent || undefined,
         });
-        renderError('Invalid credentials');
+        renderError('Invalid credentials', false, email);
         return;
       }
 
@@ -212,7 +347,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           ipAddress: ipAddress || undefined,
           userAgent: userAgent || undefined,
         });
-        renderError('Account disabled');
+        renderError('Account disabled', false, email);
         return;
       }
 
@@ -227,7 +362,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           ipAddress: ipAddress || undefined,
           userAgent: userAgent || undefined,
         });
-        renderError(`Account locked. Try again in ${minutes} minutes.`);
+        renderError(`Account locked. Try again in ${minutes} minutes.`, false, email);
         return;
       }
 
@@ -264,48 +399,22 @@ export function createInteractionRoutes(provider: Provider): Router {
           });
         }
 
-        renderError('Invalid credentials');
+        renderError('Invalid credentials', false, email);
         return;
       }
 
       if (user.totp_enabled && user.totp_secret) {
-        if (!totpCode) {
-          renderError('Two-factor authentication code required', true);
-          return;
-        }
-
-        const decryptedSecret = getDecryptedTotpSecret(user);
-        const totpValid = decryptedSecret ? verifyTotp(decryptedSecret, totpCode) : false;
-        const recoveryValid = !totpValid && verifyRecoveryCode(user, totpCode);
-
-        if (!totpValid && !recoveryValid) {
-          recordFailedLogin(user);
-
-          recordLoginEvent({
-            userId: user.id,
-            clientId,
-            success: false,
-            failureReason: 'invalid_totp',
-            ipAddress: ipAddress || undefined,
-            userAgent: userAgent || undefined,
-          });
-
-          createAuditLog({
-            userId: user.id,
-            action: 'user.login_failed',
-            details: { reason: 'invalid_totp', clientId },
-            ipAddress: ipAddress || undefined,
-            userAgent: userAgent || undefined,
-          });
-
-          renderError('Invalid two-factor code', true);
-          return;
-        }
+        // Stash a server-side "password verified" marker keyed by interaction
+        // UID so the next POST only needs the TOTP code. The previous design
+        // round-tripped the plaintext password through a hidden DOM field.
+        rememberPasswordVerified(uid, user.id);
+        renderError('Enter your two-factor code', true, email);
+        return;
       }
 
       const oauthClient = getClientByClientId(clientId);
       if (!user.is_admin && oauthClient && !isUserAuthorizedForClient(oauthClient.id, user.id)) {
-        renderError('Your account is not authorized to use this application');
+        renderError('Your account is not authorized to use this application', false, email);
         return;
       }
 

@@ -200,3 +200,40 @@ export function cleanupExpiredPayloads(): number {
 
   return result.changes;
 }
+
+// Revoke every OIDC grant (and therefore every refresh token / access token
+// bound to those grants) belonging to a given account. Used by
+// "sign out everywhere" so dashboard sign-out also kills relying-party
+// access.
+export function revokeAllUserOidcGrants(userId: string): number {
+  const db = getDb();
+  // Single transaction: collapse the previous N+1 per-grant delete loop into
+  // two set-based DELETEs against a sub-select on accountId. better-sqlite3 is
+  // synchronous, and the original loop blocked the event loop for users with
+  // many issued grants.
+  const txn = db.transaction((accountId: string) => {
+    const tokensByGrant = db
+      .prepare(`
+        DELETE FROM oidc_payloads
+        WHERE grant_id IN (
+          SELECT id FROM oidc_payloads
+          WHERE type = 'Grant' AND json_extract(payload, '$.accountId') = ?
+        )
+      `)
+      .run(accountId);
+
+    const grants = db
+      .prepare("DELETE FROM oidc_payloads WHERE type = 'Grant' AND json_extract(payload, '$.accountId') = ?")
+      .run(accountId);
+
+    // Defense in depth: any payload that references the account directly
+    // (Session / RefreshToken / AccessToken without a grant_id back-reference).
+    const direct = db
+      .prepare("DELETE FROM oidc_payloads WHERE type IN ('Session','RefreshToken','AccessToken') AND json_extract(payload, '$.accountId') = ?")
+      .run(accountId);
+
+    return tokensByGrant.changes + grants.changes + direct.changes;
+  });
+
+  return txn(userId) as number;
+}

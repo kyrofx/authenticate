@@ -15,6 +15,7 @@ export type AuditAction =
   | 'user.totp_disable'
   | 'user.profile_update'
   | 'user.sessions_revoke_all'
+  | 'session.binding_mismatch'
   | 'user.avatar_upload'
   | 'user.avatar_remove'
   | 'user.lockout'

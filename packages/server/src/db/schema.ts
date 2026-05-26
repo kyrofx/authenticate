@@ -371,6 +371,15 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 10,
+    name: 'session_client_fingerprint',
+    up: (db: Database.Database) => {
+      db.exec(`
+        ALTER TABLE sessions ADD COLUMN client_fingerprint TEXT;
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

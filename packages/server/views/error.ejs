@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
-  <style>
+  <style nonce="<%= cspNonce %>">
     :root {
       --bg-base: #0a0a0a;
       --bg-surface: #111111;
@@ -217,11 +217,14 @@
     <hr class="divider">
 
     <div class="actions">
-      <a href="javascript:history.back()" class="btn btn-primary">Go Back</a>
+      <button type="button" id="goBack" class="btn btn-primary">Go Back</button>
       <% if (retryUrl) { %>
         <a href="<%= retryUrl %>" class="btn btn-secondary">Try Again</a>
       <% } %>
     </div>
+    <script nonce="<%= cspNonce %>">
+      document.getElementById('goBack').addEventListener('click', function() { history.back(); });
+    </script>
   </div>
 
   <div class="footer">

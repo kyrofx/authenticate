@@ -10,7 +10,7 @@
   <% if (turnstileSiteKey) { %>
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   <% } %>
-  <style>
+  <style nonce="<%= cspNonce %>">
     :root {
       --bg-base: #0a0a0a;
       --bg-surface: #111111;
@@ -196,6 +196,7 @@
       <% } %>
 
       <form method="post" action="/interaction/<%= uid %>/login">
+        <% if (!requiresTwoFactor) { %>
         <div class="form-group">
           <label for="email">Email</label>
           <input
@@ -206,13 +207,11 @@
             placeholder="you@example.com"
             required
             autocomplete="email"
-            <%= requiresTwoFactor ? '' : 'autofocus' %>
+            autofocus
+            maxlength="254"
           >
         </div>
 
-        <% if (requiresTwoFactor) { %>
-          <input type="hidden" name="password" value="<%= password %>">
-        <% } else { %>
         <div class="form-group">
           <label for="password">Password</label>
           <input
@@ -222,11 +221,10 @@
             placeholder="Enter your password"
             required
             autocomplete="current-password"
+            maxlength="128"
           >
         </div>
-        <% } %>
-
-        <% if (requiresTwoFactor) { %>
+        <% } else { %>
           <div class="form-group">
             <label for="totpCode">Two-factor code</label>
             <input
@@ -239,6 +237,7 @@
               inputmode="numeric"
               autocomplete="one-time-code"
               autofocus
+              required
             >
           </div>
         <% } %>
@@ -259,7 +258,7 @@
       </div>
     </div>
   </div>
-  <script>
+  <script nonce="<%= cspNonce %>">
     (function() {
       var form = document.querySelector('form');
       var btn = document.getElementById('submitBtn');

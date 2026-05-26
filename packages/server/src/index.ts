@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import cron from 'node-cron';
@@ -15,9 +16,9 @@ import { cleanupExpiredSessions } from './services/session.service.js';
 import { cleanupExpiredTokens } from './services/password-reset.service.js';
 import { initEmailService } from './services/email.service.js';
 import { initGeoIp } from './services/analytics.service.js';
-import { globalRateLimit } from './middleware/rate-limit.middleware.js';
+import { globalRateLimit, avatarRateLimit } from './middleware/rate-limit.middleware.js';
 import { cleanupOldAuditLogs, createAuditLog } from './services/audit.service.js';
-import { getUserById, getUserByEmail, getUserByUsername, getUserByVerificationToken, verifyEmail } from './services/user.service.js';
+import { getUserById, getUserByVerificationToken, verifyEmail } from './services/user.service.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
@@ -54,6 +55,14 @@ async function main() {
 
   const enforceBrowserSecurityHeaders = config.isProd && !config.INSECURE_COOKIES;
 
+  // Per-request CSP nonce — exposed to templates as res.locals.cspNonce.
+  // Inline <script> blocks must declare nonce="<%= cspNonce %>" so we can
+  // drop 'unsafe-inline' from script-src.
+  app.use((_req, res, next) => {
+    res.locals.cspNonce = crypto.randomBytes(16).toString('base64');
+    next();
+  });
+
   app.use(
     helmet({
       contentSecurityPolicy: enforceBrowserSecurityHeaders
@@ -61,18 +70,36 @@ async function main() {
             directives: {
               defaultSrc: ["'self'"],
               formAction: ["'self'", 'https:'],
-              styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+              // Inline style="..." attributes still require 'unsafe-inline';
+              // <style> blocks also accept a nonce.
+              styleSrc: [
+                "'self'",
+                "'unsafe-inline'",
+                (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`,
+                'https://fonts.googleapis.com',
+              ],
               fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
               imgSrc: ["'self'", 'data:', 'https:'],
-              scriptSrc: ["'self'", "'unsafe-inline'", 'https://challenges.cloudflare.com', 'https://static.cloudflareinsights.com'],
+              scriptSrc: [
+                "'self'",
+                (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`,
+                'https://challenges.cloudflare.com',
+                'https://static.cloudflareinsights.com',
+              ],
               connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://cloudflareinsights.com'],
               frameSrc: ["'self'", 'https://challenges.cloudflare.com'],
+              objectSrc: ["'none'"],
+              baseUri: ["'self'"],
+              frameAncestors: ["'none'"],
             },
           }
         : false,
       strictTransportSecurity: enforceBrowserSecurityHeaders
         ? undefined
         : false,
+      // Pin Referrer-Policy explicitly so token-bearing GETs never leak via
+      // Referer even if Helmet's default changes in a future release.
+      referrerPolicy: { policy: 'no-referrer' },
     })
   );
 
@@ -86,10 +113,11 @@ async function main() {
             return;
           }
 
-          // Origin: null comes from sandboxed iframes (e.g. Cloudflare Turnstile challenges).
-          // Allow it — CORS alone is not a security boundary; auth cookies + SameSite enforce access.
+          // Origin: null is sent by sandboxed iframes, data: URLs, and some
+          // file:// contexts. Combined with credentials: true this would expose
+          // cookied responses to documents the user never authorized — reject.
           if (origin === 'null') {
-            callback(null, true);
+            callback(null, false);
             return;
           }
 
@@ -136,6 +164,8 @@ async function main() {
       '/session',
       '/device',
       '/.well-known',
+      '/verify-email',
+      '/register',
     ];
 
     if (noStorePrefixes.some((prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`))) {
@@ -151,29 +181,27 @@ async function main() {
   // Serve static assets (logos, etc.)
   app.use('/static', express.static(path.resolve(__dirname, '../public')));
 
-  // Serve uploaded files (avatars, backgrounds, etc.) with cross-origin headers
+  // Serve uploaded files (avatars, backgrounds, etc.) with cross-origin headers.
+  // Avatars and backgrounds are user-replaceable; do NOT use `immutable` —
+  // that would let CDNs hang on to a stale image after the user replaces it.
   const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
   app.use('/uploads', (_req, res, next) => {
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.set('Cache-Control', 'public, max-age=3600, immutable');
+    res.set('Cache-Control', 'public, max-age=300');
     next();
   }, express.static(path.resolve(dataDir, 'uploads')));
 
-  // Public avatar endpoint — redirects to the user's avatar by ID, email, or username.
-  // No authentication required. Returns 302 to the actual file or 404 if none set.
-  app.get('/avatar/:identifier', (req, res) => {
+  // Public avatar endpoint — opaque ID lookup only. Email/username lookup was
+  // removed because it allowed unauthenticated user enumeration via the 404 vs
+  // 302 response differential. Apps that need email-based avatars should
+  // proxy through their own backend with an API key.
+  app.get('/avatar/:identifier', avatarRateLimit, (req, res) => {
     const identifier = req.params.identifier as string;
-
-    let user = getUserById(identifier);
-    if (!user && identifier.includes('@')) {
-      user = getUserByEmail(identifier);
-    }
-    if (!user) {
-      user = getUserByUsername(identifier);
-    }
+    const user = getUserById(identifier);
 
     if (!user || user.is_disabled || !user.avatar_url) {
+      // Same status for "no avatar" and "no user" so existence isn't leaked.
       res.status(404).json({ error: 'Avatar not found' });
       return;
     }
@@ -282,16 +310,30 @@ async function main() {
     console.log(`Cleaned up: ${payloads} payloads, ${sessions} sessions, ${tokens} tokens, ${auditLogs} audit logs`);
   });
 
-  app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    console.error('Unhandled error:', err);
+  function redactError(err: unknown): Record<string, unknown> {
+    const e = err as { name?: string; message?: string; stack?: string; code?: string };
+    return {
+      name: e?.name,
+      message: e?.message,
+      code: e?.code,
+      stack: typeof e?.stack === 'string' ? e.stack.split('\n').slice(0, 5).join('\n') : undefined,
+    };
+  }
 
-    // API routes get JSON errors
+  app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    // Never log request bodies, headers, or full err objects — they may carry
+    // OAuth codes, bearer tokens, client_secrets, or user credentials.
+    console.error('Unhandled error:', JSON.stringify({
+      path: req.path,
+      method: req.method,
+      err: redactError(err),
+    }));
+
     if (req.path.startsWith('/api/')) {
       res.status(500).json({ error: 'Internal server error' });
       return;
     }
 
-    // Everything else gets the error page
     res.status(500).render('error', {
       statusCode: 500,
       title: 'Internal Server Error',

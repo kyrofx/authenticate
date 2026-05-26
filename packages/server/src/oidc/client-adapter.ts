@@ -12,14 +12,36 @@ export function findClient(clientId: string): ClientMetadata | undefined {
 
   if (!client) return undefined;
 
+  // Filter out implicit/hybrid response_types that are no longer in the
+  // AS-supported list (`['code', 'none']`). Without this, any DB row still
+  // carrying a legacy `id_token` or `code token` entry causes
+  // `invalid_client_metadata` at authorize time. We don't migrate the row —
+  // we just don't surface the banned entries to oidc-provider.
+  //
+  // If the filter strips everything (client was implicit-only), we refuse to
+  // surface a synthesized `['code']` shim — the admin should explicitly
+  // re-register the client. Failing loudly here avoids silently changing the
+  // flow a client expects.
+  const storedResponseTypes = JSON.parse(client.response_types) as string[];
+  const allowedResponseTypes: ResponseType[] = storedResponseTypes.filter(
+    (rt): rt is ResponseType => rt === 'code' || rt === 'none',
+  );
+  if (allowedResponseTypes.length === 0) {
+    console.warn(
+      `findClient: dropping client ${client.client_id} — every stored response_type ` +
+      `(${JSON.stringify(storedResponseTypes)}) was disallowed. Re-register with response_types=['code'].`
+    );
+    return undefined;
+  }
+
   const metadata: ClientMetadata = {
     client_id: client.client_id,
     client_secret: client.client_secret
-      ? decryptIfEncrypted(client.client_secret)
+      ? decryptIfEncrypted(client.client_secret, 'client-secret')
       : undefined,
     redirect_uris: JSON.parse(client.redirect_uris) as string[],
     grant_types: JSON.parse(client.grant_types) as string[],
-    response_types: JSON.parse(client.response_types) as ResponseType[],
+    response_types: allowedResponseTypes,
     scope: client.scope,
     token_endpoint_auth_method: client.token_endpoint_auth_method as
       | 'client_secret_basic'
@@ -28,7 +50,6 @@ export function findClient(clientId: string): ClientMetadata | undefined {
       | 'private_key_jwt'
       | 'none',
     application_type: (client.application_type || 'web') as 'web' | 'native',
-    require_pkce: Boolean(client.require_pkce),
   };
 
   if (client.post_logout_redirect_uris) {

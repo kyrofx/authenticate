@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
-import { validateSession } from '../services/session.service.js';
+import { validateSession, consumeLastValidationOutcome } from '../services/session.service.js';
+import { createAuditLog } from '../services/audit.service.js';
+import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
 import type { User, Session } from '../types/index.js';
 
@@ -26,10 +28,23 @@ export function authMiddleware(
     return;
   }
 
-  const result = validateSession(token);
+  const ipAddress = getClientIp(req);
+  const userAgent = getUserAgent(req);
+  const result = validateSession(token, { ipAddress, userAgent });
 
   if (!result) {
     res.clearCookie(SESSION_COOKIE_NAME);
+    // Only audit fingerprint mismatches — normal expiry/missing-cookie 401s
+    // would be too noisy and would also obscure the interesting signal.
+    if (consumeLastValidationOutcome() === 'fingerprint_mismatch') {
+      try {
+        createAuditLog({
+          action: 'session.binding_mismatch',
+          ipAddress: ipAddress || undefined,
+          userAgent: userAgent || undefined,
+        });
+      } catch { /* audit failures must not block the 401 */ }
+    }
     res.status(401).json({ error: 'Session expired' });
     return;
   }
@@ -53,13 +68,16 @@ export function adminMiddleware(
 
 export function optionalAuthMiddleware(
   req: Request,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ): void {
   const token = req.cookies?.[SESSION_COOKIE_NAME];
 
   if (token) {
-    const result = validateSession(token);
+    const result = validateSession(token, {
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
     if (result) {
       req.user = result.user;
       req.session = result.session;
