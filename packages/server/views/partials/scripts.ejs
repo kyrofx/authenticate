@@ -1,0 +1,18 @@
+<%# Shared behaviour for hosted pages. Nonce'd; no inline handlers anywhere. %>
+<script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
+  (function () {
+    // Password visibility toggles.
+    var toggles = document.querySelectorAll('[data-toggle-password]');
+    Array.prototype.forEach.call(toggles, function (btn) {
+      var input = document.getElementById(btn.getAttribute('data-toggle-password'));
+      if (!input) return;
+      btn.addEventListener('click', function () {
+        var show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        btn.setAttribute('title', show ? 'Hide password' : 'Show password');
+      });
+    });
+  })();
+</script>

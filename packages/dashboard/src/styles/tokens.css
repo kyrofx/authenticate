@@ -1,85 +1,143 @@
+/*
+ * Aegis design tokens.
+ *
+ * Graphite and ember: warm near-neutral surfaces, one accent, and status
+ * colours that always travel with an icon or label. The same values are
+ * mirrored in packages/server/views/partials/head.ejs for the hosted pages.
+ */
 :root {
+  color-scheme: dark;
+
   /* Typography */
-  --font-serif: 'Instrument Serif', Georgia, serif;
-  --font-sans: 'Inter', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  /* Dark Theme (default) */
-  --bg-base: #0a0a0a;
-  --bg-surface: #111111;
-  --bg-elevated: #1a1a1a;
-  --bg-subtle: #1f1f1f;
+  /* Surfaces (dark, default) */
+  --bg-base: #0c0b0a;
+  --bg-surface: #141312;
+  --bg-elevated: #1b1a18;
+  --bg-subtle: #211f1d;
+  --bg-inset: #090808;
+  --bg-overlay: rgba(5, 4, 3, 0.72);
 
-  --fg-default: #fafafa;
-  --fg-muted: #a1a1a1;
-  --fg-subtle: #6b6b6b;
+  /* Text */
+  --fg-default: #f5f3ef;
+  --fg-muted: #aea89f;
+  --fg-subtle: #938d84;
 
-  --border-default: #262626;
-  --border-muted: #1f1f1f;
-  --border-focus: #f97316;
+  /* Lines */
+  --border-muted: #232120;
+  --border-default: #302d2a;
+  --border-strong: #4a4640;
+  --border-focus: #fb923c;
 
+  /* Accent: ember */
   --accent: #f97316;
-  --accent-hover: #ea580c;
-  --accent-muted: rgba(249, 115, 22, 0.125);
-  --accent-fg: #0a0a0a;
+  --accent-hover: #fb8b3c;
+  --accent-active: #ea6a0c;
+  --accent-fg: #170a02;
+  --accent-text: #fb923c;
+  --accent-muted: rgba(249, 115, 22, 0.14);
+  --accent-border: rgba(249, 115, 22, 0.45);
 
-  --success: #22c55e;
-  --success-muted: rgba(34, 197, 94, 0.125);
-  --warning: #eab308;
-  --warning-muted: rgba(234, 179, 8, 0.125);
-  --error: #ef4444;
-  --error-muted: rgba(239, 68, 68, 0.125);
+  /* Status */
+  --success: #4ad08a;
+  --success-muted: rgba(74, 208, 138, 0.13);
+  --success-border: rgba(74, 208, 138, 0.4);
+  --warning: #eab94a;
+  --warning-muted: rgba(234, 185, 74, 0.13);
+  --warning-border: rgba(234, 185, 74, 0.4);
+  --error: #f2706b;
+  --error-muted: rgba(242, 112, 107, 0.13);
+  --error-border: rgba(242, 112, 107, 0.45);
+  --error-solid: #d9423c;
+  --error-solid-hover: #e2554f;
+  --error-solid-fg: #ffffff;
+  --info: #7aa7f2;
+  --info-muted: rgba(122, 167, 242, 0.13);
+  --info-border: rgba(122, 167, 242, 0.4);
 
-  /* Spacing */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.25rem;
-  --space-6: 1.5rem;
-  --space-8: 2rem;
-  --space-10: 2.5rem;
-  --space-12: 3rem;
-  --space-16: 4rem;
+  /* Charts */
+  --chart-1: #f97316;
+  --chart-2: #7aa7f2;
+  --chart-3: #4ad08a;
+  --chart-4: #c79cf0;
+  --chart-5: #eab94a;
 
-  /* Border Radius */
-  --radius-none: 0;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
+  /* Radius: chips 4, controls 6, cards 10, dialogs 14 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.5);
+  /* Elevation: borders carry the hierarchy, shadows are for floating layers */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 24px 64px -12px rgba(0, 0, 0, 0.75), 0 8px 20px -8px rgba(0, 0, 0, 0.5);
 
   /* Motion */
   --duration-fast: 100ms;
-  --duration-normal: 150ms;
-  --duration-slow: 250ms;
-  --ease-default: cubic-bezier(0.4, 0, 0.2, 1);
+  --duration-normal: 160ms;
+  --duration-slow: 260ms;
+  --ease-default: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Logo is white-on-transparent; inverted in the light theme */
+  --logo-filter: none;
 }
 
 .light {
-  --bg-base: #fafafa;
+  color-scheme: light;
+
+  --bg-base: #f4f3f0;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #f4f4f5;
+  --bg-subtle: #edebe7;
+  --bg-inset: #f7f6f3;
+  --bg-overlay: rgba(26, 25, 23, 0.45);
 
-  --fg-default: #09090b;
-  --fg-muted: #71717a;
-  --fg-subtle: #a1a1aa;
+  --fg-default: #1a1917;
+  --fg-muted: #57534c;
+  --fg-subtle: #6b665e;
 
-  --border-default: #e4e4e7;
-  --border-muted: #f4f4f5;
-  --border-focus: #ea580c;
+  --border-muted: #e9e7e2;
+  --border-default: #d8d5ce;
+  --border-strong: #b4b0a7;
+  --border-focus: #c2410c;
 
-  --accent: #ea580c;
-  --accent-hover: #c2410c;
-  --accent-muted: rgba(234, 88, 12, 0.08);
+  --accent: #c2410c;
+  --accent-hover: #a83608;
+  --accent-active: #8f2d06;
   --accent-fg: #ffffff;
+  --accent-text: #b23a09;
+  --accent-muted: rgba(194, 65, 12, 0.09);
+  --accent-border: rgba(194, 65, 12, 0.4);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.1);
-  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.15);
+  --success: #17713f;
+  --success-muted: rgba(23, 113, 63, 0.1);
+  --success-border: rgba(23, 113, 63, 0.35);
+  --warning: #8a5606;
+  --warning-muted: rgba(180, 120, 10, 0.13);
+  --warning-border: rgba(138, 86, 6, 0.4);
+  --error: #b3261e;
+  --error-muted: rgba(179, 38, 30, 0.08);
+  --error-border: rgba(179, 38, 30, 0.4);
+  --error-solid: #b3261e;
+  --error-solid-hover: #9a1f18;
+  --error-solid-fg: #ffffff;
+  --info: #2256c7;
+  --info-muted: rgba(34, 86, 199, 0.08);
+  --info-border: rgba(34, 86, 199, 0.35);
+
+  --chart-1: #c2410c;
+  --chart-2: #2256c7;
+  --chart-3: #17713f;
+  --chart-4: #7a3fb8;
+  --chart-5: #8a5606;
+
+  --shadow-sm: 0 1px 2px rgba(26, 25, 23, 0.06);
+  --shadow-md: 0 8px 24px -6px rgba(26, 25, 23, 0.16), 0 2px 6px rgba(26, 25, 23, 0.06);
+  --shadow-lg: 0 24px 64px -12px rgba(26, 25, 23, 0.28), 0 8px 20px -8px rgba(26, 25, 23, 0.12);
+
+  --logo-filter: invert(1) hue-rotate(180deg);
 }

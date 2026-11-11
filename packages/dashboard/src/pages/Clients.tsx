@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus, Copy, RefreshCw, Trash2, Check, Settings, Upload, X,
-  Shield, Key, Globe, Smartphone, Monitor, Server, Tv, ChevronDown,
-  AlertCircle, CheckCircle,
+  Plus, RefreshCw, Trash2, Check, Settings, Upload, X, Search, Loader2,
+  Shield, Globe, Smartphone, Monitor, Server, Tv, AppWindow,
+  CircleCheck, CircleSlash, Users as UsersIcon,
 } from 'lucide-react';
 import {
-  Button, Input, Card, CardHeader, CardTitle, CardDescription,
-  CardContent, CardFooter, Badge, Modal,
+  Alert, Avatar, Button, IconButton, Input, Switch, Card, CardHeader, CardTitle, CardDescription,
+  CardContent, CardFooter, Badge, Modal, ConfirmDialog, CopyButton, CopyField, SecretPanel,
+  EmptyState, ErrorState, PageHeader, Skeleton, Tabs, TabPanel, toast,
 } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate, getErrorMessage } from '@/lib/utils';
 import type { OAuthClient } from '@/types';
 
 const GRANT_TYPE_INFO: Record<string, { label: string; description: string; icon: typeof Globe }> = {
@@ -113,14 +115,20 @@ function ToggleChip({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
-      className={`flex items-center gap-2 px-3 py-2 rounded border text-sm transition-all ${
+      className={cn(
+        'inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors duration-normal',
         active
-          ? 'bg-accent-muted border-accent text-accent'
-          : 'bg-bg-subtle border-border-default text-fg-muted hover:border-fg-subtle'
-      }`}
+          ? 'border-accent-border bg-accent-muted font-medium text-fg'
+          : 'border-border bg-bg-subtle text-fg-muted hover:border-border-strong hover:text-fg'
+      )}
     >
-      {Icon && <Icon className="h-3.5 w-3.5" />}
+      {active ? (
+        <Check className="h-3.5 w-3.5 text-accent-text" aria-hidden="true" />
+      ) : (
+        Icon && <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
       {children}
     </button>
   );
@@ -128,21 +136,26 @@ function ToggleChip({
 
 function UriListEditor({
   label,
+  hint,
   uris,
   onChange,
   placeholder,
 }: {
   label: string;
+  hint?: string;
   uris: string[];
   onChange: (uris: string[]) => void;
   placeholder?: string;
 }) {
   return (
-    <div className="space-y-2">
-      <label className="block text-sm text-fg-muted">{label}</label>
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium text-fg">{label}</legend>
+      {hint && <p className="text-xs text-fg-subtle">{hint}</p>}
       {uris.map((uri, i) => (
-        <div key={i} className="flex gap-2">
+        <div key={i} className="flex items-center gap-1.5">
           <Input
+            label={`${label} ${i + 1}`}
+            hideLabel
             value={uri}
             onChange={(e) => {
               const next = [...uris];
@@ -151,148 +164,150 @@ function UriListEditor({
             }}
             placeholder={placeholder || 'https://example.com/callback'}
             className="font-mono text-xs"
+            wrapperClassName="flex-1"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            inputMode="url"
           />
           {uris.length > 1 && (
-            <button
-              type="button"
+            <IconButton
+              tone="danger"
+              label={`Remove ${label} ${i + 1}`}
+              icon={<X />}
               onClick={() => onChange(uris.filter((_, j) => j !== i))}
-              className="p-2 text-fg-muted hover:text-error rounded"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            />
           )}
         </div>
       ))}
-      <button
-        type="button"
-        onClick={() => onChange([...uris, ''])}
-        className="text-xs text-accent hover:text-accent-hover"
-      >
-        + Add URI
-      </button>
+      <Button variant="ghost" size="sm" icon={<Plus />} onClick={() => onChange([...uris, ''])} className="-ml-2">
+        Add URI
+      </Button>
+    </fieldset>
+  );
+}
+
+function SectionHeader({ children, hint }: { children: React.ReactNode; hint?: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="font-sans text-sm font-medium tracking-normal text-fg">{children}</h3>
+      {hint && <p className="mt-0.5 text-xs text-fg-subtle">{hint}</p>}
     </div>
   );
 }
 
-function SectionHeader({ children }: { children: React.ReactNode }) {
-  return (
-    <h3 className="text-xs uppercase tracking-wider text-fg-subtle font-medium pb-2 border-b border-border-muted">
-      {children}
-    </h3>
-  );
-}
+type FormTab = 'general' | 'oauth' | 'tokens' | 'advanced';
+
+const FORM_TABS: ReadonlyArray<{ id: FormTab; label: string }> = [
+  { id: 'general', label: 'General' },
+  { id: 'oauth', label: 'OAuth flows' },
+  { id: 'tokens', label: 'Tokens and auth' },
+  { id: 'advanced', label: 'Advanced' },
+];
 
 function ClientFormEditor({
   form,
   onChange,
   showDisabled,
+  activeTab,
+  onTabChange,
+  nameError,
 }: {
   form: ClientFormData;
   onChange: (form: ClientFormData) => void;
   showDisabled?: boolean;
+  activeTab: FormTab;
+  onTabChange: (tab: FormTab) => void;
+  nameError?: string;
 }) {
-  const [activeTab, setActiveTab] = useState<'general' | 'oauth' | 'tokens' | 'advanced'>('general');
+  const idBase = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
 
-  const tabs = [
-    { id: 'general' as const, label: 'General' },
-    { id: 'oauth' as const, label: 'OAuth Flows' },
-    { id: 'tokens' as const, label: 'Tokens & Auth' },
-    { id: 'advanced' as const, label: 'Advanced' },
-  ];
+  // A validation error on the name sends focus to it, whichever tab was open.
+  useEffect(() => {
+    if (nameError && activeTab === 'general') nameRef.current?.focus();
+  }, [nameError, activeTab]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex border-b border-border-muted">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-sm transition-colors border-b-2 -mb-px ${
-              activeTab === tab.id
-                ? 'border-accent text-accent'
-                : 'border-transparent text-fg-muted hover:text-fg'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-5">
+      <Tabs tabs={FORM_TABS} value={activeTab} onChange={onTabChange} label="Client configuration" idBase={idBase} />
 
       {activeTab === 'general' && (
-        <div className="space-y-4">
+        <TabPanel idBase={idBase} id="general" className="space-y-5">
           <Input
-            label="Application Name"
+            ref={nameRef}
+            label="Application name"
             value={form.name}
             onChange={(e) => onChange({ ...form, name: e.target.value })}
             required
+            error={nameError}
+            autoComplete="off"
             placeholder="My Application"
           />
           <Input
             label="Description"
+            optional
             value={form.description}
             onChange={(e) => onChange({ ...form, description: e.target.value })}
+            autoComplete="off"
             placeholder="What does this application do?"
           />
-          <div>
-            <label className="block text-sm text-fg-muted mb-2">Application Type</label>
-            <div className="flex gap-3">
+          <fieldset>
+            <legend className="text-sm font-medium text-fg">Application type</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
               <ToggleChip
                 active={form.applicationType === 'web'}
                 onClick={() => onChange({ ...form, applicationType: 'web' })}
                 icon={Globe}
               >
-                Web Application
+                Web application
               </ToggleChip>
               <ToggleChip
                 active={form.applicationType === 'native'}
                 onClick={() => onChange({ ...form, applicationType: 'native' })}
                 icon={Smartphone}
               >
-                Native / Mobile
+                Native / mobile
               </ToggleChip>
             </div>
-          </div>
+          </fieldset>
           <UriListEditor
             label="Redirect URIs"
+            hint="Where users are sent after signing in. Must match exactly."
             uris={form.redirectUris}
             onChange={(uris) => onChange({ ...form, redirectUris: uris })}
             placeholder={form.applicationType === 'native' ? 'com.example.app://callback' : 'https://example.com/callback'}
           />
           <UriListEditor
-            label="Post-Logout Redirect URIs"
+            label="Post-logout redirect URIs"
+            hint="Optional. Where users may be sent after signing out."
             uris={form.postLogoutRedirectUris.length > 0 ? form.postLogoutRedirectUris : ['']}
             onChange={(uris) => onChange({ ...form, postLogoutRedirectUris: uris.filter(u => u.trim()) })}
             placeholder="https://example.com"
           />
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.isFirstParty}
-                onChange={(e) => onChange({ ...form, isFirstParty: e.target.checked })}
-              />
-              <span className="text-sm">First-party application</span>
-            </label>
-            <p className="text-xs text-fg-subtle ml-6">Skips user consent screen</p>
-          </div>
-          {showDisabled && (
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
+          <div className="space-y-4 rounded-md border border-border-muted p-3.5">
+            <Switch
+              checked={form.isFirstParty}
+              onChange={(checked) => onChange({ ...form, isFirstParty: checked })}
+              label="First-party application"
+              description="Skips user consent screen"
+            />
+            {showDisabled && (
+              <Switch
                 checked={form.isDisabled}
-                onChange={(e) => onChange({ ...form, isDisabled: e.target.checked })}
+                onChange={(checked) => onChange({ ...form, isDisabled: checked })}
+                label="Disabled"
+                description="A disabled client cannot start new sign-ins."
               />
-              <span className="text-sm">Disabled</span>
-            </label>
-          )}
-        </div>
+            )}
+          </div>
+        </TabPanel>
       )}
 
       {activeTab === 'oauth' && (
-        <div className="space-y-5">
+        <TabPanel idBase={idBase} id="oauth" className="space-y-6">
           <div className="space-y-3">
-            <SectionHeader>Grant Types</SectionHeader>
+            <SectionHeader hint="Select every flow this client may use.">Grant types</SectionHeader>
             <div className="grid grid-cols-1 gap-2">
               {Object.entries(GRANT_TYPE_INFO).map(([type, info]) => {
                 const active = form.grantTypes.includes(type);
@@ -300,25 +315,38 @@ function ClientFormEditor({
                   <button
                     key={type}
                     type="button"
+                    role="checkbox"
+                    aria-checked={active}
                     onClick={() => {
                       const next = active
                         ? form.grantTypes.filter((g) => g !== type)
                         : [...form.grantTypes, type];
                       onChange({ ...form, grantTypes: next });
                     }}
-                    className={`flex items-start gap-3 p-3 rounded border text-left transition-all ${
+                    className={cn(
+                      'flex items-start gap-3 rounded-md border px-3 py-2.5 text-left transition-colors duration-normal',
                       active
-                        ? 'bg-accent-muted/50 border-accent'
-                        : 'bg-bg-subtle border-border-default hover:border-fg-subtle'
-                    }`}
+                        ? 'border-accent-border bg-accent-muted'
+                        : 'border-border bg-bg-subtle hover:border-border-strong'
+                    )}
                   >
-                    <info.icon className={`h-4 w-4 mt-0.5 shrink-0 ${active ? 'text-accent' : 'text-fg-subtle'}`} />
-                    <div>
-                      <div className={`text-sm font-medium ${active ? 'text-accent' : 'text-fg'}`}>
-                        {info.label}
-                      </div>
-                      <div className="text-xs text-fg-muted">{info.description}</div>
-                    </div>
+                    <info.icon
+                      className={cn('mt-0.5 h-4 w-4 shrink-0', active ? 'text-accent-text' : 'text-fg-subtle')}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-fg">{info.label}</span>
+                      <span className="block text-xs text-fg-muted">{info.description}</span>
+                    </span>
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border',
+                        active ? 'border-accent bg-accent text-accent-fg' : 'border-border-strong'
+                      )}
+                      aria-hidden="true"
+                    >
+                      {active && <Check className="h-3 w-3" strokeWidth={3} />}
+                    </span>
                   </button>
                 );
               })}
@@ -326,7 +354,7 @@ function ClientFormEditor({
           </div>
 
           <div className="space-y-3">
-            <SectionHeader>Response Types</SectionHeader>
+            <SectionHeader>Response types</SectionHeader>
             <div className="flex flex-wrap gap-2">
               {Object.entries(RESPONSE_TYPE_INFO).map(([type, label]) => (
                 <ToggleChip
@@ -345,21 +373,26 @@ function ClientFormEditor({
             </div>
           </div>
 
-          <div>
-            <SectionHeader>Scopes</SectionHeader>
+          <div className="space-y-2">
             <Input
+              label="Scopes"
+              hint="Space-separated. Use the shortcuts below for the standard OpenID scopes."
               value={form.scope}
               onChange={(e) => onChange({ ...form, scope: e.target.value })}
               placeholder="openid profile email offline_access"
-              className="mt-2 font-mono text-xs"
+              className="font-mono text-xs"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
             />
-            <div className="flex flex-wrap gap-1 mt-2">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Standard scopes">
               {['openid', 'profile', 'email', 'offline_access'].map((s) => {
                 const active = form.scope.split(' ').includes(s);
                 return (
                   <button
                     key={s}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => {
                       const scopes = form.scope.split(' ').filter(Boolean);
                       const next = active
@@ -367,153 +400,179 @@ function ClientFormEditor({
                         : [...scopes, s];
                       onChange({ ...form, scope: next.join(' ') });
                     }}
-                    className={`text-xs px-2 py-0.5 rounded border transition-colors ${
-                      active ? 'bg-accent-muted text-accent border-accent' : 'text-fg-muted border-border hover:border-fg-subtle'
-                    }`}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 font-mono text-xs transition-colors duration-normal',
+                      active
+                        ? 'border-accent-border bg-accent-muted text-fg'
+                        : 'border-border text-fg-muted hover:border-border-strong hover:text-fg'
+                    )}
                   >
+                    {active && <Check className="h-3 w-3 text-accent-text" aria-hidden="true" />}
                     {s}
                   </button>
                 );
               })}
             </div>
           </div>
-        </div>
+        </TabPanel>
       )}
 
       {activeTab === 'tokens' && (
-        <div className="space-y-5">
+        <TabPanel idBase={idBase} id="tokens" className="space-y-6">
           <div className="space-y-3">
-            <SectionHeader>Authentication Method</SectionHeader>
-            <div className="space-y-2">
-              {Object.entries(AUTH_METHOD_INFO).map(([method, info]) => (
-                <button
-                  key={method}
-                  type="button"
-                  onClick={() => onChange({ ...form, tokenEndpointAuthMethod: method })}
-                  className={`w-full flex items-start gap-3 p-3 rounded border text-left transition-all ${
-                    form.tokenEndpointAuthMethod === method
-                      ? 'bg-accent-muted/50 border-accent'
-                      : 'bg-bg-subtle border-border-default hover:border-fg-subtle'
-                  }`}
-                >
-                  <div className={`w-3 h-3 rounded-full border-2 mt-1 shrink-0 ${
-                    form.tokenEndpointAuthMethod === method ? 'border-accent bg-accent' : 'border-fg-subtle'
-                  }`} />
-                  <div>
-                    <div className={`text-sm font-medium ${form.tokenEndpointAuthMethod === method ? 'text-accent' : 'text-fg'}`}>
-                      {info.label}
-                    </div>
-                    <div className="text-xs text-fg-muted">{info.description}</div>
-                  </div>
-                </button>
-              ))}
+            <SectionHeader hint="How the client proves its identity at the token endpoint.">
+              Authentication method
+            </SectionHeader>
+            <div className="space-y-2" role="radiogroup" aria-label="Authentication method">
+              {Object.entries(AUTH_METHOD_INFO).map(([method, info]) => {
+                const selected = form.tokenEndpointAuthMethod === method;
+                return (
+                  <button
+                    key={method}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => onChange({ ...form, tokenEndpointAuthMethod: method })}
+                    className={cn(
+                      'flex w-full items-start gap-3 rounded-md border px-3 py-2.5 text-left transition-colors duration-normal',
+                      selected
+                        ? 'border-accent-border bg-accent-muted'
+                        : 'border-border bg-bg-subtle hover:border-border-strong'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border-2',
+                        selected ? 'border-accent' : 'border-border-strong'
+                      )}
+                      aria-hidden="true"
+                    >
+                      {selected && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-fg">{info.label}</span>
+                      <span className="block text-xs text-fg-muted">{info.description}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
+          <div className="rounded-md border border-border-muted p-3.5">
+            <Switch
+              checked={form.requirePkce}
+              onChange={(checked) => onChange({ ...form, requirePkce: checked })}
+              label="Require PKCE (S256)"
+              description="Recommended for all authorization code flows"
+            />
+          </div>
+
           <div className="space-y-3">
-            <SectionHeader>PKCE</SectionHeader>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.requirePkce}
-                onChange={(e) => onChange({ ...form, requirePkce: e.target.checked })}
+            <SectionHeader hint="Leave empty to use server defaults (1h access, 14d refresh)">
+              Token lifetimes
+            </SectionHeader>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                label="Access token TTL (seconds)"
+                type="number"
+                value={form.accessTokenTtl || ''}
+                onChange={(e) =>
+                  onChange({ ...form, accessTokenTtl: e.target.value ? Number(e.target.value) : null })
+                }
+                placeholder="3600 (default)"
+                hint="60 to 86400"
+                min={60}
+                max={86400}
               />
-              <span className="text-sm">Require PKCE (S256)</span>
-            </label>
-            <p className="text-xs text-fg-subtle">Recommended for all authorization code flows</p>
-          </div>
-
-          <div className="space-y-3">
-            <SectionHeader>Token Lifetimes</SectionHeader>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs text-fg-muted mb-1">Access Token TTL (seconds)</label>
-                <Input
-                  type="number"
-                  value={form.accessTokenTtl || ''}
-                  onChange={(e) =>
-                    onChange({ ...form, accessTokenTtl: e.target.value ? Number(e.target.value) : null })
-                  }
-                  placeholder="3600 (default)"
-                  min={60}
-                  max={86400}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-fg-muted mb-1">Refresh Token TTL (seconds)</label>
-                <Input
-                  type="number"
-                  value={form.refreshTokenTtl || ''}
-                  onChange={(e) =>
-                    onChange({ ...form, refreshTokenTtl: e.target.value ? Number(e.target.value) : null })
-                  }
-                  placeholder="1209600 (default)"
-                  min={3600}
-                  max={31536000}
-                />
-              </div>
+              <Input
+                label="Refresh token TTL (seconds)"
+                type="number"
+                value={form.refreshTokenTtl || ''}
+                onChange={(e) =>
+                  onChange({ ...form, refreshTokenTtl: e.target.value ? Number(e.target.value) : null })
+                }
+                placeholder="1209600 (default)"
+                hint="3600 to 31536000"
+                min={3600}
+                max={31536000}
+              />
             </div>
-            <p className="text-xs text-fg-subtle">Leave empty to use server defaults (1h access, 14d refresh)</p>
           </div>
-        </div>
+        </TabPanel>
       )}
 
       {activeTab === 'advanced' && (
-        <div className="space-y-5">
+        <TabPanel idBase={idBase} id="advanced" className="space-y-5">
           {form.tokenEndpointAuthMethod === 'private_key_jwt' && (
-            <div>
-              <SectionHeader>JWKS URI</SectionHeader>
-              <Input
-                value={form.jwksUri || ''}
-                onChange={(e) => onChange({ ...form, jwksUri: e.target.value || null })}
-                placeholder="https://example.com/.well-known/jwks.json"
-                className="mt-2 font-mono text-xs"
-              />
-              <p className="text-xs text-fg-subtle mt-1">
-                Required for private_key_jwt authentication
-              </p>
-            </div>
-          )}
-          <div>
-            <SectionHeader>Backchannel Logout URI</SectionHeader>
             <Input
-              value={form.backchannelLogoutUri || ''}
-              onChange={(e) => onChange({ ...form, backchannelLogoutUri: e.target.value || null })}
-              placeholder="https://example.com/backchannel-logout"
-              className="mt-2 font-mono text-xs"
+              label="JWKS URI"
+              value={form.jwksUri || ''}
+              onChange={(e) => onChange({ ...form, jwksUri: e.target.value || null })}
+              placeholder="https://example.com/.well-known/jwks.json"
+              className="font-mono text-xs"
+              hint="Required for private_key_jwt authentication"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              inputMode="url"
             />
-            <p className="text-xs text-fg-subtle mt-1">
-              Receives a logout token when a user ends their session
-            </p>
-          </div>
-        </div>
+          )}
+          <Input
+            label="Backchannel logout URI"
+            optional
+            value={form.backchannelLogoutUri || ''}
+            onChange={(e) => onChange({ ...form, backchannelLogoutUri: e.target.value || null })}
+            placeholder="https://example.com/backchannel-logout"
+            className="font-mono text-xs"
+            hint="Receives a logout token when a user ends their session"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            inputMode="url"
+          />
+        </TabPanel>
       )}
     </div>
   );
 }
 
+type SettingsTab = 'config' | 'users' | 'background';
+
+const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
+  { id: 'config', label: 'Configuration' },
+  { id: 'users', label: 'Authorized users' },
+  { id: 'background', label: 'Branding' },
+];
+
 export function ClientsPage() {
   const queryClient = useQueryClient();
+  const settingsTabsId = useId();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showSecretModal, setShowSecretModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [clientToRotate, setClientToRotate] = useState<OAuthClient | null>(null);
   const [selectedClient, setSelectedClient] = useState<OAuthClient | null>(null);
   const [newSecret, setNewSecret] = useState('');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [secretReason, setSecretReason] = useState<'created' | 'rotated'>('created');
   const [userSearch, setUserSearch] = useState('');
-  const [settingsTab, setSettingsTab] = useState<'config' | 'users' | 'background'>('config');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('config');
   const [newClient, setNewClient] = useState<ClientFormData>({ ...DEFAULT_FORM });
   const [clientSettings, setClientSettings] = useState<ClientFormData>({ ...DEFAULT_FORM });
+  const [createTab, setCreateTab] = useState<FormTab>('general');
+  const [configTab, setConfigTab] = useState<FormTab>('general');
+  const [createNameError, setCreateNameError] = useState('');
+  const [configNameError, setConfigNameError] = useState('');
   const [search, setSearch] = useState('');
   const [bgStatus, setBgStatus] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['clients'],
     queryFn: () => api.admin.clients.list({ limit: 100 }),
   });
 
-  const { data: usersData } = useQuery({
+  const { data: usersData, isLoading: usersLoading } = useQuery({
     queryKey: ['users-for-client-auth'],
     queryFn: () => api.admin.users.list({ limit: 100 }),
     enabled: showSettingsModal && settingsTab === 'users',
@@ -537,6 +596,7 @@ export function ClientsPage() {
       setShowCreateModal(false);
       setSelectedClient(client);
       setNewSecret(client.clientSecret || '');
+      setSecretReason('created');
       setShowSecretModal(true);
       setNewClient({ ...DEFAULT_FORM });
     },
@@ -546,9 +606,15 @@ export function ClientsPage() {
     mutationFn: (id: string) => api.admin.clients.rotateSecret(id),
     onSuccess: (client) => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      setClientToRotate(null);
       setSelectedClient(client);
       setNewSecret(client.clientSecret || '');
+      setSecretReason('rotated');
       setShowSecretModal(true);
+    },
+    onError: (err) => {
+      setClientToRotate(null);
+      toast.error('Could not rotate the secret', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
@@ -558,6 +624,11 @@ export function ClientsPage() {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       setShowDeleteModal(false);
       setSelectedClient(null);
+      toast.success('Client deleted');
+    },
+    onError: (err) => {
+      setShowDeleteModal(false);
+      toast.error('Could not delete the client', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
@@ -585,19 +656,28 @@ export function ClientsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      toast.success('Client settings saved');
     },
   });
 
   const authorizeUserMutation = useMutation({
     mutationFn: ({ clientId, userId }: { clientId: string; userId: string }) =>
       api.admin.clients.authorizeUser(clientId, userId),
-    onSuccess: () => refetchAuthorizations(),
+    onSuccess: () => {
+      refetchAuthorizations();
+      toast.success('User authorized');
+    },
+    onError: (err) => toast.error('Could not authorize the user', { description: getErrorMessage(err, 'Try again.') }),
   });
 
   const revokeUserMutation = useMutation({
     mutationFn: ({ clientId, userId }: { clientId: string; userId: string }) =>
       api.admin.clients.revokeUser(clientId, userId),
-    onSuccess: () => refetchAuthorizations(),
+    onSuccess: () => {
+      refetchAuthorizations();
+      toast.success('Access revoked');
+    },
+    onError: (err) => toast.error('Could not revoke access', { description: getErrorMessage(err, 'Try again.') }),
   });
 
   const uploadBackgroundMutation = useMutation({
@@ -635,12 +715,6 @@ export function ClientsPage() {
     },
   });
 
-  const copyToClipboard = async (text: string, id: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
-  };
-
   const clients = data?.clients || [];
   const users = usersData?.users || [];
   const authorizedUserIds = new Set((authData?.users || []).map((u) => u.id));
@@ -660,280 +734,432 @@ export function ClientsPage() {
     return c.name.toLowerCase().includes(q) || c.client_id.toLowerCase().includes(q);
   });
 
+  // The settings dialog holds a snapshot; read branding from the fresh list so
+  // an uploaded or removed background shows up straight away.
+  const liveClient = selectedClient ? clients.find((c) => c.id === selectedClient.id) || selectedClient : null;
+
   const grantTypeLabel = (gt: string) => GRANT_TYPE_INFO[gt]?.label || gt;
+
+  const openCreate = () => {
+    createMutation.reset();
+    setNewClient({ ...DEFAULT_FORM });
+    setCreateTab('general');
+    setCreateNameError('');
+    setShowCreateModal(true);
+  };
+
+  const openSettings = (client: OAuthClient) => {
+    updateClientSettingsMutation.reset();
+    setSelectedClient(client);
+    setClientSettings(clientToForm(client));
+    setSettingsTab('config');
+    setConfigTab('general');
+    setConfigNameError('');
+    setUserSearch('');
+    setBgStatus(null);
+    setShowSettingsModal(true);
+  };
+
+  const closeSecretModal = () => {
+    setShowSecretModal(false);
+    setNewSecret('');
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-serif">OAuth Clients</h1>
-          <p className="text-fg-muted mt-1">{clients.length} registered applications</p>
-        </div>
-        <Button onClick={() => { setNewClient({ ...DEFAULT_FORM }); setShowCreateModal(true); }}>
-          <Plus className="h-4 w-4 mr-2" />
-          New Client
-        </Button>
-      </div>
+      <PageHeader
+        title="OAuth clients"
+        description={
+          isLoading
+            ? 'Applications that sign users in through Aegis.'
+            : `${clients.length} registered ${clients.length === 1 ? 'application' : 'applications'}`
+        }
+        actions={
+          <Button icon={<Plus />} onClick={openCreate}>
+            New client
+          </Button>
+        }
+      />
 
       {clients.length > 5 && (
         <Input
           type="search"
+          label="Search clients"
+          hideLabel
+          leftIcon={<Search />}
           placeholder="Search clients..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="max-w-sm"
+          wrapperClassName="max-w-sm"
+          autoCapitalize="none"
+          spellCheck={false}
         />
       )}
 
       {isLoading ? (
-        <div className="text-center py-12 text-fg-muted">Loading...</div>
-      ) : filteredClients.length === 0 ? (
-        <Card className="text-center py-12">
-          <p className="text-fg-muted">
-            {search ? 'No clients match your search' : 'No OAuth clients registered yet'}
-          </p>
-          {!search && (
-            <Button className="mt-4" onClick={() => setShowCreateModal(true)}>
-              Create your first client
-            </Button>
-          )}
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredClients.map((client) => (
-            <Card key={client.id} className="flex flex-col">
-              <CardHeader>
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    {client.logo_uri ? (
-                      <img src={client.logo_uri} alt={client.name} className="w-10 h-10 rounded-sm" />
-                    ) : (
-                      <div className="w-10 h-10 rounded-sm bg-accent-muted flex items-center justify-center text-accent font-medium">
-                        {client.name[0].toUpperCase()}
-                      </div>
-                    )}
-                    <div>
-                      <CardTitle className="text-base">{client.name}</CardTitle>
-                      <div className="flex gap-1 mt-1 flex-wrap">
-                        {client.is_first_party && <Badge variant="default">First Party</Badge>}
-                        {client.application_type === 'native' && <Badge variant="muted">Native</Badge>}
-                        {client.is_disabled && <Badge variant="error">Disabled</Badge>}
-                      </div>
-                    </div>
-                  </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="space-y-4 p-5">
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-10 w-10" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-1/3" />
                 </div>
-                {client.description && <CardDescription>{client.description}</CardDescription>}
-              </CardHeader>
-              <CardContent className="flex-1">
-                <div className="space-y-3 text-sm">
-                  <div>
-                    <p className="text-fg-muted text-xs uppercase tracking-wide mb-1">Client ID</p>
-                    <div className="flex items-center gap-2">
-                      <code className="flex-1 truncate font-mono text-xs bg-bg-subtle px-2 py-1 rounded">
-                        {client.client_id}
-                      </code>
-                      <button
-                        onClick={() => copyToClipboard(client.client_id, client.id)}
-                        className="p-1 hover:bg-bg-subtle rounded"
-                      >
-                        {copiedId === client.id ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-fg-muted" />}
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-fg-muted text-xs uppercase tracking-wide mb-1">Grant Types</p>
-                    <div className="flex flex-wrap gap-1">
-                      {client.grant_types.map((gt) => (
-                        <Badge key={gt} variant="muted">{grantTypeLabel(gt)}</Badge>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-fg-muted text-xs uppercase tracking-wide mb-1">Auth Method</p>
-                    <span className="text-xs text-fg-muted">
-                      {AUTH_METHOD_INFO[client.token_endpoint_auth_method]?.label || client.token_endpoint_auth_method}
-                    </span>
-                  </div>
-                </div>
-              </CardContent>
-              <CardFooter className="border-t border-border-muted pt-4 justify-between">
-                <span className="text-xs text-fg-subtle">
-                  Created {formatDate(client.created_at)}
-                </span>
-                <div className="flex gap-1">
-                  <button
-                    onClick={() => {
-                      setSelectedClient(client);
-                      setClientSettings(clientToForm(client));
-                      setSettingsTab('config');
-                      setUserSearch('');
-                      setBgStatus(null);
-                      setShowSettingsModal(true);
-                    }}
-                    className="p-1.5 hover:bg-bg-subtle rounded text-fg-muted hover:text-fg"
-                    title="Client Settings"
-                  >
-                    <Settings className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSelectedClient(client);
-                      rotateMutation.mutate(client.id);
-                    }}
-                    className="p-1.5 hover:bg-bg-subtle rounded text-fg-muted hover:text-fg"
-                    title="Rotate Secret"
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSelectedClient(client);
-                      setShowDeleteModal(true);
-                    }}
-                    className="p-1.5 hover:bg-bg-subtle rounded text-fg-muted hover:text-error"
-                    title="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </CardFooter>
+              </div>
+              <Skeleton className="h-8 w-full" />
+              <Skeleton className="h-5 w-2/3" />
             </Card>
           ))}
         </div>
+      ) : isError ? (
+        <Card>
+          <ErrorState title="Clients did not load" onRetry={() => refetch()} isRetrying={isFetching} />
+        </Card>
+      ) : filteredClients.length === 0 ? (
+        <Card>
+          {search ? (
+            <EmptyState
+              icon={<Search />}
+              title="No clients match your search"
+              description="Search covers the client name and client ID."
+              action={
+                <Button variant="secondary" size="sm" onClick={() => setSearch('')}>
+                  Clear search
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={<AppWindow />}
+              title="No OAuth clients registered yet"
+              description="A client is an application that signs users in through Aegis. Create one here, or let Quickstart set one up with sensible defaults."
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button icon={<Plus />} onClick={openCreate}>
+                    Create your first client
+                  </Button>
+                  <Link
+                    to="/dashboard/quickstart"
+                    className="inline-flex h-9 items-center rounded-md border border-border bg-bg-surface px-3.5 text-sm font-medium text-fg transition-colors hover:border-border-strong hover:bg-bg-subtle"
+                  >
+                    Open Quickstart
+                  </Link>
+                </div>
+              }
+            />
+          )}
+        </Card>
+      ) : (
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredClients.map((client) => (
+            <li key={client.id} className="min-w-0">
+              <Card className="flex h-full flex-col">
+                <CardHeader>
+                  <div className="flex items-start gap-3">
+                    {client.logo_uri ? (
+                      <img
+                        src={client.logo_uri}
+                        alt=""
+                        className="h-10 w-10 shrink-0 rounded-md border border-border-muted object-cover"
+                      />
+                    ) : (
+                      <Avatar name={client.name} size="lg" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <CardTitle className="truncate">{client.name}</CardTitle>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {client.is_first_party && <Badge variant="default">First party</Badge>}
+                        {client.application_type === 'native' && <Badge variant="muted">Native</Badge>}
+                        {client.is_disabled && (
+                          <Badge variant="error" icon={<CircleSlash />}>
+                            Disabled
+                          </Badge>
+                        )}
+                        {!client.is_first_party && client.application_type !== 'native' && !client.is_disabled && (
+                          <Badge variant="muted">Web</Badge>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {client.description && <CardDescription className="mt-3">{client.description}</CardDescription>}
+                </CardHeader>
+                <CardContent className="flex-1">
+                  <dl className="space-y-3 text-sm">
+                    <div>
+                      <dt className="mb-1 text-xs font-medium text-fg-subtle">Client ID</dt>
+                      <dd className="code-well flex items-center gap-1 py-0.5 pl-2.5 pr-1">
+                        <code className="min-w-0 flex-1 truncate text-fg">{client.client_id}</code>
+                        <CopyButton value={client.client_id} label="client ID" />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="mb-1 text-xs font-medium text-fg-subtle">Grant types</dt>
+                      <dd className="flex flex-wrap gap-1">
+                        {client.grant_types.map((gt) => (
+                          <Badge key={gt} variant="muted">{grantTypeLabel(gt)}</Badge>
+                        ))}
+                      </dd>
+                    </div>
+                    <div className="flex gap-6">
+                      <div className="min-w-0 flex-1">
+                        <dt className="mb-1 text-xs font-medium text-fg-subtle">Auth method</dt>
+                        <dd className="text-xs text-fg-muted">
+                          {AUTH_METHOD_INFO[client.token_endpoint_auth_method]?.label || client.token_endpoint_auth_method}
+                        </dd>
+                      </div>
+                      <div className="shrink-0">
+                        <dt className="mb-1 text-xs font-medium text-fg-subtle">Created</dt>
+                        <dd className="whitespace-nowrap text-xs text-fg-muted">{formatDate(client.created_at)}</dd>
+                      </div>
+                    </div>
+                  </dl>
+                </CardContent>
+                <CardFooter className="justify-between gap-2">
+                  <Button variant="secondary" size="sm" icon={<Settings />} onClick={() => openSettings(client)}>
+                    Settings
+                  </Button>
+                  <div className="flex items-center gap-0.5">
+                    <IconButton
+                      size="sm"
+                      label={`Rotate secret for ${client.name}`}
+                      icon={<RefreshCw />}
+                      onClick={() => setClientToRotate(client)}
+                    />
+                    <IconButton
+                      size="sm"
+                      tone="danger"
+                      label={`Delete ${client.name}`}
+                      icon={<Trash2 />}
+                      onClick={() => {
+                        setSelectedClient(client);
+                        setShowDeleteModal(true);
+                      }}
+                    />
+                  </div>
+                </CardFooter>
+              </Card>
+            </li>
+          ))}
+        </ul>
       )}
 
-      {/* Create Client Modal */}
+      {/* Create client */}
       <Modal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
-        title="Create OAuth Client"
+        title="Create OAuth client"
         description="Register a new application"
-        className="max-w-2xl"
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowCreateModal(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="create-client-form" isLoading={createMutation.isPending}>
+              Create client
+            </Button>
+          </>
+        }
       >
         <form
+          id="create-client-form"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!newClient.name.trim()) {
+              setCreateTab('general');
+              setCreateNameError('Give the application a name.');
+              return;
+            }
+            setCreateNameError('');
             createMutation.mutate(newClient);
           }}
           className="space-y-4"
         >
-          <ClientFormEditor form={newClient} onChange={setNewClient} />
-          <div className="flex justify-end gap-2 pt-4 border-t border-border-muted">
-            <Button type="button" variant="secondary" onClick={() => setShowCreateModal(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={createMutation.isPending}>
-              Create Client
-            </Button>
-          </div>
+          {createMutation.isError && (
+            <Alert variant="error" title="The client was not created">
+              {getErrorMessage(createMutation.error, 'Check the configuration and try again.')}
+            </Alert>
+          )}
+          <ClientFormEditor
+            form={newClient}
+            onChange={(form) => {
+              setNewClient(form);
+              if (form.name.trim()) setCreateNameError('');
+            }}
+            activeTab={createTab}
+            onTabChange={setCreateTab}
+            nameError={createNameError || undefined}
+          />
         </form>
       </Modal>
 
-      {/* Secret Modal */}
+      {/* Credentials, shown once */}
       <Modal
         isOpen={showSecretModal}
-        onClose={() => { setShowSecretModal(false); setNewSecret(''); }}
-        title="Client Secret"
-        description="Copy this secret now. You won't be able to see it again."
+        onClose={closeSecretModal}
+        closeOnBackdrop={false}
+        title={secretReason === 'rotated' ? 'New client secret' : 'Client credentials'}
+        description={
+          newSecret
+            ? "Copy this secret now. You won't be able to see it again."
+            : 'This client is ready to use.'
+        }
+        footer={<Button onClick={closeSecretModal}>{newSecret ? 'I have stored the secret' : 'Done'}</Button>}
       >
-        <div className="space-y-4">
-          {selectedClient && (
-            <div className="bg-bg-subtle border border-border rounded p-4">
-              <p className="text-xs text-fg-muted uppercase tracking-wide mb-2">Client ID</p>
-              <div className="flex items-center gap-2 mb-4">
-                <code className="flex-1 font-mono text-sm break-all">{selectedClient.client_id}</code>
-                <button onClick={() => copyToClipboard(selectedClient.client_id, 'client-id')} className="p-2 hover:bg-bg-elevated rounded">
-                  {copiedId === 'client-id' ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-fg-muted" />}
-                </button>
-              </div>
-              <p className="text-xs text-fg-muted uppercase tracking-wide mb-2">Client Secret</p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 font-mono text-sm break-all">{newSecret}</code>
-                <button onClick={() => copyToClipboard(newSecret, 'secret')} className="p-2 hover:bg-bg-elevated rounded">
-                  {copiedId === 'secret' ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-fg-muted" />}
-                </button>
-              </div>
-            </div>
-          )}
-          <Button className="w-full" onClick={() => { setShowSecretModal(false); setNewSecret(''); }}>
-            Done
-          </Button>
-        </div>
+        {selectedClient && (
+          <div className="space-y-4">
+            <CopyField label="Client ID" value={selectedClient.client_id} copyLabel="client ID" />
+            {newSecret ? (
+              <SecretPanel
+                title="The client secret is shown once"
+                message="Store it in your application's server-side configuration. If you lose it, rotate the secret to get a new one."
+              >
+                <CopyField label="Client secret" value={newSecret} copyLabel="client secret" />
+              </SecretPanel>
+            ) : (
+              <Alert variant="info" title="No client secret">
+                This client authenticates without a secret, so there is nothing to store.
+              </Alert>
+            )}
+          </div>
+        )}
       </Modal>
 
-      {/* Settings Modal */}
+      {/* Client settings */}
       <Modal
         isOpen={showSettingsModal}
         onClose={() => setShowSettingsModal(false)}
-        title={selectedClient ? selectedClient.name : 'Client Settings'}
+        title={selectedClient ? selectedClient.name : 'Client settings'}
         description="Configure client settings, manage authorized users, and customize appearance."
-        className="max-w-2xl"
-      >
-        <div className="space-y-4">
-          <div className="flex border-b border-border-muted -mt-2">
-            {(['config', 'users', 'background'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setSettingsTab(tab)}
-                className={`px-4 py-2 text-sm transition-colors border-b-2 -mb-px capitalize ${
-                  settingsTab === tab
-                    ? 'border-accent text-accent'
-                    : 'border-transparent text-fg-muted hover:text-fg'
-                }`}
+        size="lg"
+        footer={
+          settingsTab === 'config' ? (
+            <>
+              <Button variant="secondary" onClick={() => setShowSettingsModal(false)}>
+                Close
+              </Button>
+              <Button
+                onClick={() => {
+                  if (!clientSettings.name.trim()) {
+                    setConfigTab('general');
+                    setConfigNameError('Give the application a name.');
+                    return;
+                  }
+                  setConfigNameError('');
+                  updateClientSettingsMutation.mutate();
+                }}
+                isLoading={updateClientSettingsMutation.isPending}
               >
-                {tab === 'config' ? 'Configuration' : tab === 'users' ? 'Authorized Users' : 'Branding'}
-              </button>
-            ))}
-          </div>
+                Save changes
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" onClick={() => setShowSettingsModal(false)}>
+              Done
+            </Button>
+          )
+        }
+      >
+        <div className="space-y-5">
+          <Tabs
+            tabs={SETTINGS_TABS}
+            value={settingsTab}
+            onChange={setSettingsTab}
+            label="Client settings sections"
+            idBase={settingsTabsId}
+          />
 
           {settingsTab === 'config' && (
-            <div className="space-y-4">
-              <ClientFormEditor form={clientSettings} onChange={setClientSettings} showDisabled />
-              <div className="flex justify-end pt-2">
-                <Button
-                  onClick={() => updateClientSettingsMutation.mutate()}
-                  isLoading={updateClientSettingsMutation.isPending}
-                >
-                  Save Changes
-                </Button>
-              </div>
-            </div>
+            <TabPanel idBase={settingsTabsId} id="config" className="space-y-4">
+              {updateClientSettingsMutation.isError && (
+                <Alert variant="error" title="The changes were not saved">
+                  {getErrorMessage(updateClientSettingsMutation.error, 'Check the configuration and try again.')}
+                </Alert>
+              )}
+              <ClientFormEditor
+                form={clientSettings}
+                onChange={(form) => {
+                  setClientSettings(form);
+                  if (form.name.trim()) setConfigNameError('');
+                }}
+                showDisabled
+                activeTab={configTab}
+                onTabChange={setConfigTab}
+                nameError={configNameError || undefined}
+              />
+            </TabPanel>
           )}
 
           {settingsTab === 'users' && (
-            <div className="space-y-3">
-              <p className="text-xs text-fg-muted">
+            <TabPanel idBase={settingsTabsId} id="users" className="space-y-3">
+              <p className="text-sm text-fg-muted">
                 Admin users are always allowed. Non-admin users must be explicitly authorized.
               </p>
               <Input
+                type="search"
+                label="Search users"
+                hideLabel
+                leftIcon={<Search />}
                 placeholder="Search users by email or name"
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
+                autoCapitalize="none"
+                spellCheck={false}
               />
-              <div className="max-h-64 overflow-auto border border-border-default rounded">
-                {authLoading ? (
-                  <div className="p-3 text-sm text-fg-muted">Loading users...</div>
+              <div className="scrollbar-thin max-h-72 overflow-auto rounded-md border border-border">
+                {authLoading || usersLoading ? (
+                  <ul className="divide-y divide-border-muted" aria-hidden="true">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <li key={i} className="flex items-center justify-between gap-3 p-3">
+                        <div className="flex-1 space-y-1.5">
+                          <Skeleton className="h-3.5 w-1/3" />
+                          <Skeleton className="h-3 w-1/2" />
+                        </div>
+                        <Skeleton className="h-8 w-20" />
+                      </li>
+                    ))}
+                  </ul>
                 ) : filteredUsers.length === 0 ? (
-                  <div className="p-3 text-sm text-fg-muted">No users found</div>
+                  <EmptyState
+                    icon={<UsersIcon />}
+                    title="No users found"
+                    description={userSearch ? 'Try a different email or name.' : undefined}
+                    className="py-8"
+                  />
                 ) : (
-                  <div className="divide-y divide-border-muted">
+                  <ul className="divide-y divide-border-muted">
                     {filteredUsers.map((user) => {
                       const isAuthorized = authorizedUserIds.has(user.id);
                       const isBusy = authorizeUserMutation.isPending || revokeUserMutation.isPending;
+                      const rowBusy =
+                        (authorizeUserMutation.isPending && authorizeUserMutation.variables?.userId === user.id) ||
+                        (revokeUserMutation.isPending && revokeUserMutation.variables?.userId === user.id);
                       return (
-                        <div key={user.id} className="p-3 flex items-center justify-between gap-3">
+                        <li key={user.id} className="flex items-center justify-between gap-3 p-3">
                           <div className="min-w-0">
-                            <div className="text-sm truncate">{user.display_name || user.email}</div>
-                            <div className="text-xs text-fg-muted truncate">{user.email}</div>
+                            <p className="flex items-center gap-2 text-sm text-fg">
+                              <span className="truncate">{user.display_name || user.email}</span>
+                              {isAuthorized && !user.is_admin && (
+                                <Badge variant="success" icon={<CircleCheck />}>
+                                  Authorized
+                                </Badge>
+                              )}
+                            </p>
+                            <p className="truncate text-xs text-fg-muted">{user.email}</p>
                           </div>
                           {user.is_admin ? (
-                            <Badge variant="default">Admin</Badge>
+                            <Badge variant="default" icon={<Shield />}>
+                              Admin
+                            </Badge>
                           ) : (
                             <Button
                               size="sm"
-                              variant={isAuthorized ? 'secondary' : 'primary'}
-                              disabled={isBusy || !selectedClient}
+                              variant={isAuthorized ? 'destructive' : 'secondary'}
+                              className="shrink-0"
+                              disabled={(isBusy && !rowBusy) || !selectedClient}
+                              isLoading={rowBusy}
+                              aria-label={`${isAuthorized ? 'Revoke access for' : 'Authorize'} ${user.email}`}
                               onClick={() => {
                                 if (!selectedClient) return;
                                 if (isAuthorized) {
@@ -946,101 +1172,119 @@ export function ClientsPage() {
                               {isAuthorized ? 'Revoke' : 'Authorize'}
                             </Button>
                           )}
-                        </div>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 )}
               </div>
-            </div>
+            </TabPanel>
           )}
 
           {settingsTab === 'background' && (
-            <div className="space-y-4">
-              <p className="text-xs text-fg-muted">
+            <TabPanel idBase={settingsTabsId} id="background" className="space-y-4">
+              <p className="text-sm text-fg-muted">
                 Upload a background image for this client's login page. Max 10 MB. Accepts JPEG, PNG, GIF, and WebP.
               </p>
               {bgStatus && (
-                <div className={`flex items-center gap-2 px-3 py-2 rounded-sm text-sm ${
-                  bgStatus.type === 'error'
-                    ? 'bg-error-muted border border-error text-error'
-                    : 'bg-accent-muted border border-accent text-accent'
-                }`}>
-                  {bgStatus.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle className="h-4 w-4 shrink-0" />}
-                  {bgStatus.message}
-                </div>
+                <Alert variant={bgStatus.type === 'error' ? 'error' : 'success'} title={bgStatus.message} />
               )}
-              {selectedClient?.login_background_uri && (
-                <div className="relative inline-block w-full">
+              {liveClient?.login_background_uri ? (
+                <div className="relative overflow-hidden rounded-md border border-border">
                   <img
-                    src={selectedClient.login_background_uri}
-                    alt="Login background"
-                    className="w-full max-h-40 object-cover rounded border border-border-default"
+                    src={liveClient.login_background_uri}
+                    alt="Current login background"
+                    className="max-h-48 w-full object-cover"
                   />
-                  <button
-                    onClick={() => selectedClient && removeBackgroundMutation.mutate(selectedClient.id)}
-                    disabled={removeBackgroundMutation.isPending}
-                    className="absolute top-2 right-2 p-1.5 bg-bg-base/80 rounded hover:bg-error/20 disabled:opacity-50"
-                    title="Remove background"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+                </div>
+              ) : (
+                <div className="flex h-28 items-center justify-center rounded-md border border-dashed border-border-strong bg-bg-subtle text-xs text-fg-subtle">
+                  No background image. The sign-in page uses the default backdrop.
                 </div>
               )}
-              <label className={`flex items-center gap-2 ${uploadBackgroundMutation.isPending ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
-                <div className="flex items-center gap-2 px-4 py-2.5 bg-bg-subtle border border-border-default rounded text-sm hover:bg-bg-base transition-colors">
-                  <Upload className="h-4 w-4 text-fg-muted" />
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  className={cn(
+                    'inline-flex h-9 items-center gap-2 rounded-md border border-border bg-bg-surface px-3.5 text-sm font-medium text-fg transition-colors',
+                    'focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-border-focus',
+                    uploadBackgroundMutation.isPending
+                      ? 'pointer-events-none opacity-60'
+                      : 'cursor-pointer hover:border-border-strong hover:bg-bg-subtle'
+                  )}
+                >
+                  {uploadBackgroundMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="h-4 w-4 text-fg-muted" aria-hidden="true" />
+                  )}
                   <span>
                     {uploadBackgroundMutation.isPending
                       ? 'Uploading...'
-                      : selectedClient?.login_background_uri ? 'Replace image' : 'Upload image'}
+                      : liveClient?.login_background_uri ? 'Replace image' : 'Upload image'}
                   </span>
-                </div>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/gif,image/webp"
-                  className="hidden"
-                  disabled={uploadBackgroundMutation.isPending}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file && selectedClient) {
-                      setBgStatus(null);
-                      if (file.size > 10 * 1024 * 1024) {
-                        setBgStatus({ type: 'error', message: 'File too large. Maximum size is 10 MB' });
-                        e.target.value = '';
-                        return;
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                    className="sr-only"
+                    disabled={uploadBackgroundMutation.isPending}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file && selectedClient) {
+                        setBgStatus(null);
+                        if (file.size > 10 * 1024 * 1024) {
+                          setBgStatus({ type: 'error', message: 'File too large. Maximum size is 10 MB' });
+                          e.target.value = '';
+                          return;
+                        }
+                        uploadBackgroundMutation.mutate({ clientId: selectedClient.id, file });
                       }
-                      uploadBackgroundMutation.mutate({ clientId: selectedClient.id, file });
-                    }
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {liveClient?.login_background_uri && (
+                  <Button
+                    variant="destructive"
+                    icon={<Trash2 />}
+                    onClick={() => selectedClient && removeBackgroundMutation.mutate(selectedClient.id)}
+                    isLoading={removeBackgroundMutation.isPending}
+                  >
+                    Remove background
+                  </Button>
+                )}
+              </div>
+            </TabPanel>
           )}
         </div>
       </Modal>
 
-      {/* Delete Modal */}
-      <Modal
+      {/* Rotate secret */}
+      <ConfirmDialog
+        isOpen={Boolean(clientToRotate)}
+        onClose={() => setClientToRotate(null)}
+        onConfirm={() => {
+          if (!clientToRotate) return;
+          setSelectedClient(clientToRotate);
+          rotateMutation.mutate(clientToRotate.id);
+        }}
+        title="Rotate the client secret?"
+        description={`A new secret is generated for ${clientToRotate?.name} and the current one stops working. Update the application's configuration with the new secret straight away.`}
+        confirmLabel="Rotate secret"
+        destructive
+        isLoading={rotateMutation.isPending}
+      />
+
+      {/* Delete client */}
+      <ConfirmDialog
         isOpen={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
-        title="Delete Client"
+        onConfirm={() => selectedClient && deleteMutation.mutate(selectedClient.id)}
+        title="Delete client?"
         description={`Are you sure you want to delete ${selectedClient?.name}? This will invalidate all tokens.`}
-      >
-        <div className="flex justify-end gap-2 pt-4">
-          <Button variant="secondary" onClick={() => setShowDeleteModal(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={() => selectedClient && deleteMutation.mutate(selectedClient.id)}
-            isLoading={deleteMutation.isPending}
-          >
-            Delete
-          </Button>
-        </div>
-      </Modal>
+        confirmLabel="Delete client"
+        destructive
+        isLoading={deleteMutation.isPending}
+      />
     </div>
   );
 }

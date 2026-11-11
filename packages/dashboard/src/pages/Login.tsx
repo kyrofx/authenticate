@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Input, Card, CardContent } from '@/components/ui';
+import { Alert, Button, Input, PasswordInput, ThemeToggle } from '@/components/ui';
+import { useThemeStore } from '@/stores/theme.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ApiError, api } from '@/lib/api';
 import logo from '@/assets/logo.png';
@@ -32,6 +33,8 @@ export function LoginPage() {
   const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+  const theme = useThemeStore((state) => state.theme);
 
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
@@ -51,15 +54,17 @@ export function LoginPage() {
     if (!turnstileRef.current || !turnstileSiteKey || !window.turnstile) return;
     if (widgetIdRef.current) {
       window.turnstile.remove(widgetIdRef.current);
+      // The old widget's token dies with it (e.g. after a theme switch).
+      setTurnstileToken(null);
     }
     widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
       sitekey: turnstileSiteKey,
-      theme: 'dark',
+      theme,
       callback: (token: string) => setTurnstileToken(token),
       'expired-callback': () => setTurnstileToken(null),
       'error-callback': () => setTurnstileToken(null),
     });
-  }, [turnstileSiteKey]);
+  }, [turnstileSiteKey, theme]);
 
   useEffect(() => {
     if (!turnstileSiteKey) return;
@@ -129,81 +134,139 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <Card className="w-full max-w-md">
-        <CardContent className="pt-6">
-          <div className="flex justify-center mb-6">
-            <img src={logo} alt="Aegis by KyroNet" className="h-10" />
-          </div>
-          <p className="text-fg-muted text-center text-sm mb-6">
-            Sign in to Aegis
+    <div className="relative flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden px-4 py-10">
+      <div className="aegis-rings" aria-hidden="true" />
+      <ThemeToggle className="absolute right-3 top-3 z-10" />
+
+      <main className="relative w-full max-w-sm">
+        <div className="mb-8 flex justify-center">
+          <img src={logo} alt="Aegis by KyroNet" className="logo-img h-12 w-auto" />
+        </div>
+
+        <div className="rounded-xl border border-border bg-bg-surface p-6 shadow-lg sm:p-8">
+          <h1 className="text-3xl leading-none">{requiresTwoFactor ? 'Two-step verification' : 'Sign in'}</h1>
+          <p className="mt-2 text-sm text-fg-muted">
+            {requiresTwoFactor
+              ? useRecoveryCode
+                ? 'Enter one of the recovery codes you saved when you turned on two-factor authentication.'
+                : 'Enter the 6-digit code from your authenticator app.'
+              : 'Use your Aegis account to manage your profile and security.'}
           </p>
 
-          {verified === '1' && (
-            <div className="bg-accent-muted border border-accent text-accent px-4 py-3 rounded-sm text-sm mb-4">
-              Email verified successfully. You can now sign in.
-            </div>
-          )}
-
-          {verified === '0' && (
-            <div className="bg-error-muted border border-error text-error px-4 py-3 rounded-sm text-sm mb-4">
-              Email verification failed. The link may be invalid or expired.
-            </div>
-          )}
-
-          {error && (
-            <div className="bg-error-muted border border-error text-error px-4 py-3 rounded-sm text-sm mb-4">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <Input
-              type="email"
-              label="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              required
-              autoFocus={!requiresTwoFactor}
-              disabled={requiresTwoFactor}
-            />
-
-            <Input
-              type="password"
-              label="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              required
-              disabled={requiresTwoFactor}
-            />
-
-            {requiresTwoFactor && (
-              <Input
-                type="text"
-                label="Two-factor code"
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
-                placeholder="000000"
-                className="font-mono text-center tracking-widest"
-                maxLength={20}
-                autoFocus
-              />
+          <div className="mt-6 space-y-4">
+            {verified === '1' && (
+              <Alert variant="success" title="Email verified">
+                You can sign in now.
+              </Alert>
             )}
 
-            {turnstileSiteKey && (
-              <div className="flex justify-center">
-                <div ref={turnstileRef} />
-              </div>
+            {verified === '0' && (
+              <Alert variant="error" title="Email verification failed">
+                The link may be invalid or expired. Sign in and resend it from your profile.
+              </Alert>
             )}
 
-            <Button type="submit" className="w-full" isLoading={isLoading}>
-              {requiresTwoFactor ? 'Verify' : 'Sign in'}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+            {error && <Alert variant="error" title={error} />}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {!requiresTwoFactor ? (
+                <>
+                  <Input
+                    type="email"
+                    name="email"
+                    label="Email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    autoComplete="username"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                    requiredMark={false}
+                    autoFocus
+                  />
+
+                  <PasswordInput
+                    name="password"
+                    label="Password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    required
+                    requiredMark={false}
+                  />
+                </>
+              ) : (
+                <>
+                  <p className="flex items-center justify-between gap-3 rounded-md border border-border-muted bg-bg-subtle px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate text-fg-muted">{email}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequiresTwoFactor(false);
+                        setTotpCode('');
+                        setUseRecoveryCode(false);
+                        setError('');
+                      }}
+                      className="shrink-0 text-xs font-medium text-accent-text underline-offset-2 hover:underline"
+                    >
+                      Not you?
+                    </button>
+                  </p>
+
+                  <Input
+                    type="text"
+                    name="totpCode"
+                    label={useRecoveryCode ? 'Recovery code' : 'Verification code'}
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    placeholder={useRecoveryCode ? 'XXXX-XXXX-XXXX' : '000000'}
+                    className="h-11 text-center font-mono text-base tracking-[0.3em] placeholder:tracking-[0.3em]"
+                    maxLength={20}
+                    inputMode={useRecoveryCode ? 'text' : 'numeric'}
+                    autoComplete="one-time-code"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    required
+                    requiredMark={false}
+                    autoFocus
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseRecoveryCode((v) => !v);
+                      setTotpCode('');
+                    }}
+                    className="text-xs font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline"
+                  >
+                    {useRecoveryCode ? 'Use an authenticator code instead' : 'Use a recovery code instead'}
+                  </button>
+                </>
+              )}
+
+              {turnstileSiteKey && (
+                <div className="flex min-h-[65px] justify-center">
+                  <div ref={turnstileRef} />
+                </div>
+              )}
+
+              <Button type="submit" size="lg" className="w-full" isLoading={isLoading}>
+                {requiresTwoFactor ? 'Verify' : 'Sign in'}
+              </Button>
+            </form>
+          </div>
+        </div>
+
+        <p className="mt-6 text-center text-xs text-fg-subtle">
+          Have an invite code?{' '}
+          <a href="/register" className="font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline">
+            Create an account
+          </a>
+        </p>
+      </main>
     </div>
   );
 }

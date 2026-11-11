@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/stores/auth.store';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { PortalLayout } from '@/components/layout/PortalLayout';
+import { FullPageLoader } from '@/components/ui';
 import { LoginPage } from '@/pages/Login';
 import { OverviewPage } from '@/pages/Overview';
 import { UsersPage } from '@/pages/Users';
@@ -23,11 +24,7 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-fg-muted">Loading...</div>
-      </div>
-    );
+    return <FullPageLoader />;
   }
 
   if (!isAuthenticated) {
@@ -46,11 +43,7 @@ function AuthRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-fg-muted">Loading...</div>
-      </div>
-    );
+    return <FullPageLoader />;
   }
 
   if (!isAuthenticated) {
@@ -65,11 +58,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-fg-muted">Loading...</div>
-      </div>
-    );
+    return <FullPageLoader />;
   }
 
   if (isAuthenticated) {
@@ -88,11 +77,7 @@ export default function App() {
   }, [checkAuth]);
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-fg-muted">Loading...</div>
-      </div>
-    );
+    return <FullPageLoader />;
   }
 
   return (

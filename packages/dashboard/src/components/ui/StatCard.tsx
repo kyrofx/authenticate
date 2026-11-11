@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { TrendingUp, TrendingDown } from 'lucide-react';
 import { cn, formatNumber } from '@/lib/utils';
 import { Card } from './Card';
+import { Skeleton } from './Feedback';
 
 export interface StatCardProps {
   title: string;
@@ -9,42 +10,42 @@ export interface StatCardProps {
   change?: number;
   changeLabel?: string;
   icon?: ReactNode;
+  isLoading?: boolean;
   className?: string;
 }
 
-export function StatCard({ title, value, change, changeLabel, icon, className }: StatCardProps) {
+export function StatCard({ title, value, change, changeLabel, icon, isLoading, className }: StatCardProps) {
   const formattedValue = typeof value === 'number' ? formatNumber(value) : value;
   const isPositive = change !== undefined && change >= 0;
 
   return (
-    <Card className={cn('p-6', className)}>
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm text-fg-muted uppercase tracking-wide">{title}</p>
-          <p className="text-3xl font-serif mt-2">{formattedValue}</p>
-          {change !== undefined && (
-            <div className={cn(
-              'flex items-center gap-1 text-sm mt-2',
-              isPositive ? 'text-success' : 'text-error'
-            )}>
-              {isPositive ? (
-                <TrendingUp className="h-4 w-4" />
-              ) : (
-                <TrendingDown className="h-4 w-4" />
-              )}
-              <span>
-                {isPositive ? '+' : ''}{change.toFixed(1)}%
-                {changeLabel && <span className="text-fg-muted ml-1">{changeLabel}</span>}
-              </span>
-            </div>
-          )}
-        </div>
+    <Card className={cn('p-4 sm:p-5', className)}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-fg-muted">{title}</p>
         {icon && (
-          <div className="p-2 bg-bg-subtle rounded-sm text-fg-muted">
+          <span className="text-fg-subtle [&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">
             {icon}
-          </div>
+          </span>
         )}
       </div>
+      {isLoading ? (
+        <Skeleton className="mt-3 h-9 w-20" />
+      ) : (
+        <p className="tabular mt-2 font-serif text-4xl leading-none text-fg">{formattedValue}</p>
+      )}
+      {change !== undefined && !isLoading && (
+        <div className={cn('mt-3 flex items-center gap-1 text-xs', isPositive ? 'text-success' : 'text-error')}>
+          {isPositive ? (
+            <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          <span>
+            {isPositive ? '+' : ''}
+            {change.toFixed(1)}%{changeLabel && <span className="ml-1 text-fg-muted">{changeLabel}</span>}
+          </span>
+        </div>
+      )}
     </Card>
   );
 }

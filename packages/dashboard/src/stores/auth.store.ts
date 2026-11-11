@@ -12,7 +12,7 @@ interface AuthState {
   checkAuth: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isLoading: true,
   isAuthenticated: false,
@@ -37,7 +37,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   checkAuth: async () => {
-    set({ isLoading: true });
+    // Only the first check blocks the UI. Refreshing an existing session (after
+    // a profile or 2FA change) must not swap the whole app for a loader: that
+    // unmounts the current page and drops open dialogs, including the one-time
+    // recovery codes.
+    if (!get().user) {
+      set({ isLoading: true });
+    }
     try {
       const user = await api.auth.me();
       set({ user, isAuthenticated: true, isLoading: false });

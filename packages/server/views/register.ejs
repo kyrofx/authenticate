@@ -1,394 +1,210 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <%- include('partials/head') %>
   <title><%= invite?.title ? invite.title : 'Create account' %></title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&display=swap" rel="stylesheet">
   <style nonce="<%= cspNonce %>">
-    :root {
-      --bg-base: #0a0a0a;
-      --bg-surface: #111111;
-      --bg-subtle: #1f1f1f;
-      --fg-default: #fafafa;
-      --fg-muted: #a1a1a1;
-      --fg-subtle: #6b6b6b;
-      --border-default: #262626;
-      --border-focus: #f97316;
-      --accent: #f97316;
-      --accent-hover: #ea580c;
-      --accent-muted: rgba(249, 115, 22, 0.125);
-      --accent-fg: #0a0a0a;
-      --error: #ef4444;
-      --error-muted: rgba(239, 68, 68, 0.125);
-      --success: #22c55e;
-      --success-muted: rgba(34, 197, 94, 0.125);
-      --canvas-bg: #F0EEE6;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { height: 100%; overflow: hidden; }
-    body {
-      font-family: 'Inter', system-ui, sans-serif;
-      background-color: var(--canvas-bg);
-      color: var(--fg-default);
-      line-height: 1.5;
-    }
-
-    /* Canvas background */
+    /* Animated backdrop, drawn from the page's own tokens. */
     canvas#bg {
       position: fixed;
-      top: 0;
-      left: 0;
+      inset: 0;
       width: 100%;
       height: 100%;
       z-index: 0;
     }
 
-    /* Content overlay */
-    .overlay {
+    /* Keeps the centre calm so the card stays readable over the motion. */
+    .veil {
       position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
+      inset: 0;
       z-index: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
+      pointer-events: none;
+      background: radial-gradient(ellipse at 50% 50%, var(--bg-base) 0%, var(--bg-base) 18%, transparent 70%);
     }
 
-    /* Landing state */
-    .landing {
-      text-align: center;
-      max-width: 560px;
-      background: rgba(240, 238, 230, 0.75);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      border: 1px solid rgba(0, 0, 0, 0.06);
-      border-radius: 12px;
-      padding: 48px 40px;
-      transition: opacity 0.5s ease, transform 0.5s ease;
+    /* Invite landing and form occupy the same spot and cross-fade. */
+    .swap {
+      display: grid;
+      align-items: center;
+      justify-items: center;
     }
-    .landing.hidden {
+
+    .swap > .panel {
+      grid-area: 1 / 1;
+      width: 100%;
+      transition: opacity 320ms cubic-bezier(0.2, 0, 0, 1), transform 320ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s;
+    }
+
+    .swap > .panel.is-away {
       opacity: 0;
-      transform: translateY(-20px);
+      visibility: hidden;
       pointer-events: none;
+      transition-delay: 0s, 0s, 320ms;
     }
+
+    .swap > .landing.is-away { transform: translateY(-12px); }
+    .swap > .form-panel.is-away { transform: translateY(12px); }
+
+    .form-panel { max-width: 400px; }
+
     .landing h1 {
-      font-family: 'Instrument Serif', Georgia, serif;
-      font-size: clamp(36px, 6vw, 56px);
-      font-weight: 400;
-      color: #1a1a1a;
+      font-size: clamp(40px, 9vw, 60px);
+      line-height: 1;
       letter-spacing: -0.02em;
-      line-height: 1.1;
-      margin-bottom: 16px;
-    }
-    .landing p {
-      font-size: clamp(15px, 2vw, 17px);
-      color: #555;
-      margin-bottom: 32px;
-      max-width: 440px;
-      margin-left: auto;
-      margin-right: auto;
-    }
-    .landing .accept-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 14px 40px;
-      font-size: 15px;
-      font-weight: 500;
-      font-family: inherit;
-      background-color: #1a1a1a;
-      color: #fafafa;
-      border: none;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      letter-spacing: 0.01em;
-    }
-    .landing .accept-btn:hover {
-      background-color: #333;
-      transform: translateY(-1px);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    }
-    .landing .accept-btn:active { transform: translateY(0); }
-    .landing .invite-from {
-      font-size: 13px;
-      color: #888;
-      margin-top: 20px;
     }
 
-    /* Registration form card */
-    .form-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-default);
-      border-radius: 8px;
-      padding: 32px;
-      width: 100%;
-      max-width: 400px;
-      transition: opacity 0.5s ease, transform 0.5s ease;
-      position: absolute;
-    }
-    .form-card.hidden {
-      opacity: 0;
-      transform: translateY(20px);
-      pointer-events: none;
-    }
-    .form-card h2 {
-      font-family: 'Instrument Serif', Georgia, serif;
-      font-size: 24px;
-      font-weight: 400;
-      color: var(--fg-default);
-      margin-bottom: 4px;
-    }
-    .form-card .subtitle {
-      color: var(--fg-muted);
-      font-size: 14px;
-      margin-bottom: 24px;
-    }
-    .form-group { margin-bottom: 16px; }
-    label {
-      display: block;
-      font-size: 14px;
-      color: var(--fg-muted);
-      margin-bottom: 6px;
-    }
-    input[type="email"],
-    input[type="password"],
-    input[type="text"] {
-      width: 100%;
-      padding: 10px 12px;
-      background-color: var(--bg-base);
-      border: 1px solid var(--border-default);
-      border-radius: 4px;
-      color: var(--fg-default);
-      font-size: 14px;
-      font-family: inherit;
-      transition: border-color 150ms;
-    }
-    input:focus {
-      outline: none;
-      border-color: var(--border-focus);
-      box-shadow: 0 0 0 3px var(--accent-muted);
-    }
-    input::placeholder { color: var(--fg-subtle); }
-    .btn-submit {
-      display: flex;
-      width: 100%;
-      align-items: center;
-      justify-content: center;
-      padding: 10px 16px;
-      font-size: 14px;
-      font-weight: 500;
-      font-family: inherit;
-      background-color: var(--accent);
-      color: var(--accent-fg);
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      transition: all 150ms;
-    }
-    .btn-submit:hover { background-color: var(--accent-hover); }
-    .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
-    .error-message {
-      background-color: var(--error-muted);
-      border: 1px solid var(--error);
-      color: var(--error);
-      padding: 12px;
-      border-radius: 4px;
-      font-size: 14px;
-      margin-bottom: 16px;
-      display: none;
-    }
-    .error-message.visible { display: block; }
-    .success-message {
-      background-color: var(--success-muted);
-      border: 1px solid var(--success);
-      color: var(--success);
-      padding: 12px;
-      border-radius: 4px;
-      font-size: 14px;
-      margin-bottom: 16px;
-      display: none;
-    }
-    .success-message.visible { display: block; }
-    .back-link {
-      display: inline-block;
-      margin-top: 16px;
-      font-size: 13px;
-      color: var(--fg-subtle);
-      cursor: pointer;
-      text-decoration: none;
-    }
-    .back-link:hover { color: var(--fg-muted); }
-    .footer-text {
-      text-align: center;
-      font-size: 12px;
-      color: var(--fg-subtle);
-      margin-top: 20px;
-    }
-    .footer-text a { color: var(--fg-muted); text-decoration: none; }
-    .footer-text a:hover { color: var(--fg-default); }
-
-    /* Code entry variant (no invite in URL) */
-    .code-entry {
-      background: rgba(255,255,255,0.85);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(0,0,0,0.08);
-      border-radius: 8px;
-      padding: 32px;
-      width: 100%;
-      max-width: 400px;
-      text-align: center;
-    }
-    .code-entry h1 {
-      font-family: 'Instrument Serif', Georgia, serif;
-      font-size: 24px;
-      font-weight: 400;
-      color: #1a1a1a;
-      margin-bottom: 8px;
-    }
-    .code-entry p {
-      color: #666;
-      font-size: 14px;
-      margin-bottom: 24px;
-    }
-    .code-entry .error-inline {
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #dc2626;
-      padding: 10px;
-      border-radius: 4px;
-      font-size: 14px;
-      margin-bottom: 16px;
-    }
-    .code-entry input[type="text"] {
-      background: rgba(255,255,255,0.9);
-      border: 1px solid rgba(0,0,0,0.15);
-      color: #1a1a1a;
-      text-align: center;
+    .landing .lede {
       font-size: 16px;
-      letter-spacing: 0.05em;
-      border-radius: 4px;
-      padding: 12px;
+      line-height: 1.6;
+      margin-top: 16px;
+      max-width: 44ch;
+      white-space: pre-line;
     }
-    .code-entry input:focus {
-      border-color: #1a1a1a;
-      box-shadow: 0 0 0 3px rgba(0,0,0,0.05);
-    }
-    .code-entry .btn-continue {
-      display: flex;
-      width: 100%;
-      align-items: center;
-      justify-content: center;
-      padding: 12px 16px;
-      font-size: 14px;
-      font-weight: 500;
-      font-family: inherit;
-      background-color: #1a1a1a;
-      color: #fafafa;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .code-entry .btn-continue:hover { background-color: #333; }
-    .code-entry .footer-text a { color: #888; }
-    .code-entry .footer-text a:hover { color: #333; }
+
+    .landing .btn { margin-top: 28px; height: 46px; padding: 0 24px; }
+
+    .form-panel h1 { font-size: 30px; }
+
+    .back-row { margin-top: 16px; }
   </style>
 </head>
 <body>
-  <canvas id="bg"></canvas>
+  <canvas id="bg" aria-hidden="true"></canvas>
+  <div class="veil" aria-hidden="true"></div>
 
-  <div class="overlay">
+  <main class="page">
     <% if (!inviteCode) { %>
       <!-- Code entry -->
-      <div class="code-entry">
-        <h1>Enter invite code</h1>
-        <p>You need an invite code to create an account</p>
+      <div class="column">
+        <div class="card">
+          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
+          <h1>Enter invite code</h1>
+          <p class="lede">You need an invite code to create an account</p>
 
-        <% if (typeof error !== 'undefined' && error) { %>
-          <div class="error-inline"><%= error %></div>
-        <% } %>
+          <div class="stack">
+            <% if (typeof error !== 'undefined' && error) { %>
+              <div class="alert alert-error" role="alert">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                <span><%= error %></span>
+              </div>
+            <% } %>
 
-        <form action="/register" method="get">
-          <div class="form-group">
-            <input type="text" id="invite" name="invite" placeholder="Paste your invite code" required autofocus>
+            <form action="/register" method="get" class="stack-form">
+              <div class="field">
+                <label for="invite">Invite code</label>
+                <input
+                  class="input mono"
+                  type="text"
+                  id="invite"
+                  name="invite"
+                  placeholder="Paste your invite code"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  required
+                  autofocus
+                >
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">Continue</button>
+            </form>
           </div>
-          <button type="submit" class="btn-continue">Continue</button>
-        </form>
-        <div class="footer-text" style="margin-top: 20px;">
-          Already have an account? <a href="/panel/login">Sign in</a>
+
+          <div class="card-footer">
+            Already have an account? <a href="/panel/login">Sign in</a>
+          </div>
         </div>
       </div>
 
     <% } else { %>
-      <!-- Landing page -->
-      <div class="landing" id="landing">
-        <h1><%= invite?.title || 'You\'re invited' %></h1>
-        <% if (invite?.description) { %>
-          <p><%= invite.description %></p>
-        <% } else { %>
-          <p>Create your account to get started</p>
-        <% } %>
-        <button class="accept-btn" id="acceptBtn">Accept Invite</button>
-      </div>
+      <div class="column column-wide swap">
+        <!-- Landing page -->
+        <section class="panel landing card" id="landing" aria-labelledby="landingTitle">
+          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
+          <h1 id="landingTitle"><%= invite?.title || 'You\'re invited' %></h1>
+          <% if (invite?.description) { %>
+            <p class="lede"><%= invite.description %></p>
+          <% } else { %>
+            <p class="lede">Create your account to get started</p>
+          <% } %>
+          <button type="button" class="btn btn-primary" id="acceptBtn">Accept invite</button>
+        </section>
 
-      <!-- Registration form (hidden initially) -->
-      <div class="form-card hidden" id="formCard">
-        <h2>Create account</h2>
-        <p class="subtitle">Enter your details to get started</p>
+        <!-- Registration form (hidden initially) -->
+        <section class="panel form-panel card is-away" id="formCard" aria-labelledby="formTitle" aria-hidden="true" inert>
+          <h1 id="formTitle">Create account</h1>
+          <p class="lede">Enter your details to get started</p>
 
-        <div id="error" class="error-message"></div>
-        <div id="success" class="success-message"></div>
+          <div class="stack">
+            <div id="error" class="alert alert-error is-hidden" role="alert">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+              <span id="errorText"></span>
+            </div>
+            <div id="success" class="alert alert-success is-hidden" role="status">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+              <span id="successText"></span>
+            </div>
+            <a href="/panel/login" class="btn btn-primary btn-block is-hidden" id="signInAction">Go to sign in</a>
 
-        <form id="registerForm">
-          <input type="hidden" name="inviteCode" value="<%= inviteCode %>">
+            <form id="registerForm" class="stack-form">
+              <input type="hidden" name="inviteCode" value="<%= inviteCode %>">
 
-          <div class="form-group">
-            <label for="email">Email</label>
-            <input
-              type="email"
-              id="email"
-              name="email"
-              value="<%= invite?.email || '' %>"
-              placeholder="you@example.com"
-              required
-              autocomplete="email"
-              <%= invite?.email ? 'readonly' : '' %>
-            >
+              <div class="field">
+                <label for="email">Email</label>
+                <input
+                  class="input"
+                  type="email"
+                  id="email"
+                  name="email"
+                  value="<%= invite?.email || '' %>"
+                  placeholder="you@example.com"
+                  required
+                  autocomplete="username"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  <%= invite?.email ? 'aria-describedby=emailHint' : '' %>
+                  <%= invite?.email ? 'readonly' : '' %>
+                >
+                <% if (invite?.email) { %>
+                  <p class="hint" id="emailHint">This invite is for this email address.</p>
+                <% } %>
+              </div>
+
+              <div class="field">
+                <label for="password">Password</label>
+                <div class="input-wrap">
+                  <input
+                    class="input"
+                    type="password"
+                    id="password"
+                    name="password"
+                    placeholder="At least 8 characters"
+                    required
+                    minlength="8"
+                    autocomplete="new-password"
+                    aria-describedby="passwordHint"
+                  >
+                  <%- include('partials/password-toggle', { target: 'password' }) %>
+                </div>
+                <p class="hint" id="passwordHint">Use at least 8 characters.</p>
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-block" id="submitBtn">Create account</button>
+            </form>
+
+            <div class="back-row" id="backRow">
+              <button type="button" class="btn-link" id="backBtn">Back</button>
+            </div>
           </div>
 
-          <div class="form-group">
-            <label for="password">Password</label>
-            <input
-              type="password"
-              id="password"
-              name="password"
-              placeholder="At least 8 characters"
-              required
-              minlength="8"
-              autocomplete="new-password"
-            >
+          <div class="card-footer">
+            Already have an account? <a href="/panel/login">Sign in</a>
           </div>
-
-          <button type="submit" class="btn-submit" id="submitBtn">Create account</button>
-        </form>
-
-        <a class="back-link" id="backBtn">Back</a>
-
-        <div class="footer-text">
-          Already have an account? <a href="/panel/login">Sign in</a>
-        </div>
+        </section>
       </div>
     <% } %>
-  </div>
+  </main>
 
+  <%- include('partials/scripts') %>
   <script nonce="<%= cspNonce %>">
     // Animated background canvas
     (function() {
@@ -397,12 +213,19 @@
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const styles = getComputedStyle(document.documentElement);
+      const colorBase = styles.getPropertyValue('--bg-base').trim() || '#0c0b0a';
+      const colorLine = styles.getPropertyValue('--border-muted').trim() || '#232120';
+      const colorBar = styles.getPropertyValue('--border-default').trim() || '#302d2a';
+
       let time = 0;
       let animId = null;
 
       function resize() {
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
+        if (reduceMotion) draw();
       }
 
       function noise(x, y, t) {
@@ -411,12 +234,11 @@
         return (n + 1) / 2;
       }
 
-      function animate() {
-        time += 0.0005;
+      function draw() {
         const w = canvas.width;
         const h = canvas.height;
 
-        ctx.fillStyle = '#F0EEE6';
+        ctx.fillStyle = colorBase;
         ctx.fillRect(0, 0, w, h);
 
         const numLines = Math.max(30, Math.floor(h / 14));
@@ -426,30 +248,55 @@
           const y = i * lineSpacing + lineSpacing / 2;
 
           ctx.beginPath();
-          ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+          ctx.strokeStyle = colorLine;
           ctx.lineWidth = 1;
           ctx.moveTo(0, y);
           ctx.lineTo(w, y);
           ctx.stroke();
 
+          ctx.fillStyle = colorBar;
           for (let x = 0; x < w; x += 8) {
             const val = noise(x, y, time);
             if (val > 0.5) {
               const barW = 3 + val * 10;
               const barH = 2 + val * 3;
               const ax = x + Math.sin(time + y * 0.0375) * 20 * val;
-              ctx.fillStyle = '#000000';
               ctx.fillRect(ax - barW / 2, y - barH / 2, barW, barH);
             }
           }
         }
+      }
 
+      function animate() {
+        time += 0.0005;
+        draw();
         animId = requestAnimationFrame(animate);
       }
 
+      function start() {
+        if (animId === null && !reduceMotion && !document.hidden) animate();
+      }
+
+      function stop() {
+        if (animId !== null) {
+          cancelAnimationFrame(animId);
+          animId = null;
+        }
+      }
+
       window.addEventListener('resize', resize);
+      document.addEventListener('visibilitychange', function() {
+        if (document.hidden) stop(); else start();
+      });
+
       resize();
-      animate();
+      if (reduceMotion) {
+        // One still frame: the texture without the movement.
+        time = 0.6;
+        draw();
+      } else {
+        start();
+      }
     })();
 
     <% if (inviteCode) { %>
@@ -459,11 +306,19 @@
       const formCard = document.getElementById('formCard');
       const acceptBtn = document.getElementById('acceptBtn');
       const backBtn = document.getElementById('backBtn');
+      const backRow = document.getElementById('backRow');
+
+      function setAway(panel, away) {
+        panel.classList.toggle('is-away', away);
+        panel.setAttribute('aria-hidden', away ? 'true' : 'false');
+        if (away) panel.setAttribute('inert', '');
+        else panel.removeAttribute('inert');
+      }
 
       function showForm() {
-        landing.classList.add('hidden');
+        setAway(landing, true);
         setTimeout(function() {
-          formCard.classList.remove('hidden');
+          setAway(formCard, false);
           var emailInput = document.getElementById('email');
           if (emailInput && !emailInput.readOnly) emailInput.focus();
           else document.getElementById('password').focus();
@@ -471,9 +326,10 @@
       }
 
       function showLanding() {
-        formCard.classList.add('hidden');
+        setAway(formCard, true);
         setTimeout(function() {
-          landing.classList.remove('hidden');
+          setAway(landing, false);
+          acceptBtn.focus();
         }, 300);
       }
 
@@ -483,13 +339,16 @@
       // Registration form handler
       var form = document.getElementById('registerForm');
       var errorDiv = document.getElementById('error');
+      var errorText = document.getElementById('errorText');
       var successDiv = document.getElementById('success');
+      var successText = document.getElementById('successText');
+      var signInAction = document.getElementById('signInAction');
       var submitBtn = document.getElementById('submitBtn');
 
       form.addEventListener('submit', async function(e) {
         e.preventDefault();
-        errorDiv.classList.remove('visible');
-        successDiv.classList.remove('visible');
+        errorDiv.classList.add('is-hidden');
+        successDiv.classList.add('is-hidden');
         submitBtn.disabled = true;
         submitBtn.textContent = 'Creating account...';
 
@@ -512,13 +371,15 @@
             throw new Error(result.error || 'Registration failed');
           }
 
-          successDiv.textContent = result.message || 'Account created successfully.';
-          successDiv.classList.add('visible');
-          form.style.display = 'none';
-          backBtn.style.display = 'none';
+          successText.textContent = result.message || 'Account created successfully.';
+          successDiv.classList.remove('is-hidden');
+          signInAction.classList.remove('is-hidden');
+          form.classList.add('is-hidden');
+          backRow.classList.add('is-hidden');
+          signInAction.focus();
         } catch (err) {
-          errorDiv.textContent = err.message;
-          errorDiv.classList.add('visible');
+          errorText.textContent = err.message;
+          errorDiv.classList.remove('is-hidden');
           submitBtn.disabled = false;
           submitBtn.textContent = 'Create account';
         }

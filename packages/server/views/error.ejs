@@ -1,238 +1,136 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Error <%= statusCode %></title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
+  <%- include('partials/head') %>
+  <title>Error <%= statusCode %> - <%= title %></title>
   <style nonce="<%= cspNonce %>">
-    :root {
-      --bg-base: #0a0a0a;
-      --bg-surface: #111111;
-      --bg-subtle: #1a1a1a;
-      --fg-default: #fafafa;
-      --fg-muted: #a1a1a1;
-      --fg-subtle: #6b6b6b;
-      --border-default: #262626;
-      --accent: #f97316;
-      --error: #ef4444;
-      --radius-md: 4px;
-    }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
-    body {
-      font-family: 'Inter', system-ui, sans-serif;
-      background-color: var(--bg-base);
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+      padding: 4px 10px 4px 8px;
+      border: 1px solid var(--warning-border);
+      border-radius: var(--radius-sm);
+      background: var(--warning-muted);
       color: var(--fg-default);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      line-height: 1.5;
-    }
-
-    .error-banner {
-      background: linear-gradient(135deg, #1a1a1a 0%, #111111 100%);
-      border-bottom: 1px solid var(--border-default);
-      padding: 48px 24px;
-      text-align: center;
-    }
-
-    .error-code {
-      font-family: 'Instrument Serif', Georgia, serif;
-      font-size: 72px;
-      font-weight: 400;
-      color: var(--accent);
-      line-height: 1;
-      margin-bottom: 8px;
-    }
-
-    .error-title {
-      font-size: 20px;
+      font-size: 12px;
       font-weight: 500;
-      color: var(--fg-default);
-      margin-bottom: 4px;
     }
 
-    .error-host {
-      font-size: 13px;
-      color: var(--fg-subtle);
-      font-family: 'JetBrains Mono', monospace;
+    .status-chip svg {
+      width: 14px;
+      height: 14px;
+      color: var(--warning);
     }
 
-    .content {
-      flex: 1;
-      max-width: 640px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 40px 24px;
+    .status-chip.is-server {
+      border-color: var(--error-border);
+      background: var(--error-muted);
     }
 
-    .what-happened {
-      margin-bottom: 32px;
-    }
+    .status-chip.is-server svg { color: var(--error); }
 
-    .section-title {
-      font-size: 13px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--fg-subtle);
-      margin-bottom: 12px;
-    }
-
-    .section-text {
-      font-size: 15px;
+    .status-chip .mono {
+      padding-left: 8px;
+      border-left: 1px solid var(--border-strong);
       color: var(--fg-muted);
-      line-height: 1.7;
     }
 
-    .divider {
-      border: none;
-      border-top: 1px solid var(--border-default);
-      margin: 32px 0;
+    h1 { font-size: 40px; }
+
+    .explain { margin-top: 16px; }
+
+    .explain p {
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--fg-muted);
+      max-width: 60ch;
+      overflow-wrap: anywhere;
+    }
+
+    .next-step {
+      margin-top: 20px;
+      padding: 14px 16px;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-lg);
+      background: var(--bg-subtle);
+    }
+
+    .next-step .label { margin-bottom: 4px; }
+
+    .next-step p {
+      font-size: 14px;
+      color: var(--fg-muted);
+      overflow-wrap: anywhere;
     }
 
     .actions {
       display: flex;
-      gap: 12px;
       flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 28px;
     }
 
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 10px 20px;
-      font-size: 14px;
-      font-weight: 500;
-      font-family: inherit;
-      border-radius: var(--radius-md);
-      cursor: pointer;
-      transition: all 150ms;
-      text-decoration: none;
-    }
-
-    .btn-primary {
-      background-color: var(--accent);
-      color: #0a0a0a;
-      border: none;
-    }
-
-    .btn-primary:hover { background-color: #ea580c; }
-
-    .btn-secondary {
-      background-color: transparent;
-      color: var(--fg-muted);
-      border: 1px solid var(--border-default);
-    }
-
-    .btn-secondary:hover {
-      background-color: var(--bg-subtle);
-      color: var(--fg-default);
-    }
-
-    .footer {
-      border-top: 1px solid var(--border-default);
-      padding: 20px 24px;
-      text-align: center;
-    }
-
-    .footer-text {
+    .reference {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-muted);
       font-size: 12px;
       color: var(--fg-subtle);
+      overflow-wrap: anywhere;
     }
 
-    .footer-text .ray-id {
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    .status-row {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 24px;
-      margin-top: 20px;
-      font-size: 13px;
-    }
-
-    .status-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      color: var(--fg-subtle);
-    }
-
-    .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background-color: #22c55e;
-    }
-
-    .status-dot.error {
-      background-color: var(--error);
-    }
-
-    .status-line {
-      width: 40px;
-      height: 1px;
-      background: var(--border-default);
+    @media (max-width: 420px) {
+      h1 { font-size: 32px; }
+      .actions .btn { flex: 1 1 100%; }
     }
   </style>
 </head>
 <body>
-  <div class="error-banner">
-    <img src="/static/logo-small.png" alt="Aegis" style="height: 24px; margin-bottom: 16px; opacity: 0.7;">
-    <div class="error-code"><%= statusCode %></div>
-    <div class="error-title"><%= title %></div>
-    <div class="status-row">
-      <div class="status-item">
-        <span class="status-dot"></span>
-        You
-      </div>
-      <div class="status-line"></div>
-      <div class="status-item">
-        <span class="status-dot<%= statusCode >= 500 ? ' error' : '' %>"></span>
-        Aegis
+  <div class="rings" aria-hidden="true"></div>
+
+  <main class="page">
+    <div class="column column-wide">
+      <div class="card">
+        <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
+
+        <p class="status-chip<%= statusCode >= 500 ? ' is-server' : '' %>">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          <span><%= statusCode >= 500 ? 'Problem on our side' : 'Request could not be completed' %></span>
+          <span class="mono"><%= statusCode %></span>
+        </p>
+
+        <h1><%= title %></h1>
+
+        <div class="explain">
+          <p><%= message %></p>
+        </div>
+
+        <% if (detail) { %>
+          <div class="next-step">
+            <p class="label">What you can do</p>
+            <p><%= detail %></p>
+          </div>
+        <% } %>
+
+        <div class="actions">
+          <button type="button" id="goBack" class="btn btn-primary">Go back</button>
+          <% if (retryUrl) { %>
+            <a href="<%= retryUrl %>" class="btn btn-secondary">Try again</a>
+          <% } %>
+        </div>
+
+        <p class="reference">
+          If you contact support, mention error <span class="mono"><%= statusCode %></span> at
+          <span class="mono"><%= new Date().toISOString() %></span>.
+        </p>
       </div>
     </div>
-  </div>
+  </main>
 
-  <div class="content">
-    <div class="what-happened">
-      <div class="section-title">What happened?</div>
-      <p class="section-text"><%= message %></p>
-    </div>
-
-    <% if (detail) { %>
-      <div class="what-happened">
-        <div class="section-title">What can I do?</div>
-        <p class="section-text"><%= detail %></p>
-      </div>
-    <% } %>
-
-    <hr class="divider">
-
-    <div class="actions">
-      <button type="button" id="goBack" class="btn btn-primary">Go Back</button>
-      <% if (retryUrl) { %>
-        <a href="<%= retryUrl %>" class="btn btn-secondary">Try Again</a>
-      <% } %>
-    </div>
-    <script nonce="<%= cspNonce %>">
-      document.getElementById('goBack').addEventListener('click', function() { history.back(); });
-    </script>
-  </div>
-
-  <div class="footer">
-    <p class="footer-text">
-      Error <span class="ray-id"><%= statusCode %></span>
-      &middot;
-      <%= new Date().toISOString() %>
-    </p>
-  </div>
+  <script nonce="<%= cspNonce %>">
+    document.getElementById('goBack').addEventListener('click', function() { history.back(); });
+  </script>
 </body>
 </html>

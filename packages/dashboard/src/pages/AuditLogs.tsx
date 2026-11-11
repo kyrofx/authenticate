@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Filter } from 'lucide-react';
+import { Filter, ScrollText } from 'lucide-react';
 import {
   Card,
   CardHeader,
@@ -13,7 +13,14 @@ import {
   TableRow,
   TableHead,
   TableCell,
+  TableSkeleton,
+  TableMessage,
+  Pagination,
   Badge,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Spinner,
 } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
@@ -40,7 +47,7 @@ export function AuditLogsPage() {
   const [page, setPage] = useState(0);
   const [actionFilter, setActionFilter] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['audit-logs', page, actionFilter],
     queryFn: () =>
       api.admin.auditLogs.list({
@@ -72,54 +79,75 @@ export function AuditLogsPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-serif">Audit Logs</h1>
-        <p className="text-fg-muted mt-1">Security and activity history</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Audit logs" description="Security and activity history" />
 
       <Card>
-        <CardHeader>
-          <div className="flex items-center gap-4">
-            <div className="relative flex-1 max-w-sm">
-              <Filter className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-subtle" />
-              <Input
-                type="text"
-                placeholder="Filter by action (e.g., user.login)"
-                value={actionFilter}
-                onChange={(e) => {
-                  setActionFilter(e.target.value);
-                  setPage(0);
-                }}
-                className="pl-9"
-              />
-            </div>
-          </div>
+        <CardHeader className="flex flex-wrap items-end justify-between gap-3">
+          <Input
+            type="search"
+            label="Filter by action"
+            hideLabel
+            leftIcon={<Filter />}
+            placeholder="Filter by action (e.g., user.login)"
+            value={actionFilter}
+            onChange={(e) => {
+              setActionFilter(e.target.value);
+              setPage(0);
+            }}
+            wrapperClassName="w-full sm:max-w-sm"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          <p className="tabular text-xs text-fg-subtle" aria-live="polite">
+            {isLoading ? 'Loading entries' : `${total} ${total === 1 ? 'entry' : 'entries'}`}
+            {isFetching && !isLoading && <Spinner className="ml-2 h-3 w-3" label="Refreshing" />}
+          </p>
         </CardHeader>
-        <CardContent className="p-0">
-          <Table>
+        <CardContent className="px-0 pb-0 sm:px-0 sm:pb-0">
+          <Table className="min-w-[44rem]">
             <TableHeader>
               <TableRow>
                 <TableHead>Action</TableHead>
                 <TableHead>User</TableHead>
                 <TableHead>Resource</TableHead>
-                <TableHead>IP Address</TableHead>
+                <TableHead>IP address</TableHead>
                 <TableHead>Time</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8 text-fg-muted">
-                    Loading...
-                  </TableCell>
-                </TableRow>
+                <TableSkeleton columns={5} rows={8} />
+              ) : isError ? (
+                <TableMessage columns={5}>
+                  <ErrorState title="Audit logs did not load" onRetry={() => refetch()} isRetrying={isFetching} />
+                </TableMessage>
               ) : logs.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8 text-fg-muted">
-                    No audit logs found
-                  </TableCell>
-                </TableRow>
+                <TableMessage columns={5}>
+                  <EmptyState
+                    icon={<ScrollText />}
+                    title={actionFilter ? 'No entries match this filter' : 'No audit logs yet'}
+                    description={
+                      actionFilter
+                        ? 'Actions are matched as written, for example user.login or client.update.'
+                        : 'Sign-ins, account changes and admin actions are recorded here as they happen.'
+                    }
+                    action={
+                      actionFilter ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setActionFilter('');
+                            setPage(0);
+                          }}
+                        >
+                          Clear filter
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                </TableMessage>
               ) : (
                 logs.map((log) => (
                   <TableRow key={log.id}>
@@ -130,7 +158,7 @@ export function AuditLogsPage() {
                     </TableCell>
                     <TableCell className="text-fg-muted">
                       {log.user_id ? (
-                        <span className="font-mono text-xs">{log.user_id.slice(0, 8)}...</span>
+                        <span className="font-mono text-xs" title={log.user_id}>{log.user_id.slice(0, 8)}...</span>
                       ) : (
                         <span className="text-fg-subtle">Anonymous</span>
                       )}
@@ -139,16 +167,16 @@ export function AuditLogsPage() {
                       {log.resource_type && log.resource_id ? (
                         <span className="text-sm">
                           <span className="text-fg-muted">{log.resource_type}:</span>{' '}
-                          <span className="font-mono text-xs">{log.resource_id.slice(0, 8)}...</span>
+                          <span className="font-mono text-xs" title={log.resource_id}>{log.resource_id.slice(0, 8)}...</span>
                         </span>
                       ) : (
-                        <span className="text-fg-subtle">-</span>
+                        <span className="text-fg-subtle" aria-label="None">-</span>
                       )}
                     </TableCell>
                     <TableCell className="font-mono text-xs text-fg-muted">
-                      {log.ip_address || '-'}
+                      {log.ip_address || <span aria-label="Unknown">-</span>}
                     </TableCell>
-                    <TableCell className="text-fg-muted text-sm">
+                    <TableCell className="tabular whitespace-nowrap text-fg-muted">
                       {formatDateTime(log.created_at)}
                     </TableCell>
                   </TableRow>
@@ -157,31 +185,7 @@ export function AuditLogsPage() {
             </TableBody>
           </Table>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-border">
-              <p className="text-sm text-fg-muted">
-                Page {page + 1} of {totalPages} ({total} total)
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  disabled={page === 0}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                  disabled={page >= totalPages - 1}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
+          <Pagination page={page} totalPages={totalPages} total={total} noun="total" onPageChange={setPage} />
         </CardContent>
       </Card>
     </div>

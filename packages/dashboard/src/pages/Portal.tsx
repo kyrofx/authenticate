@@ -1,18 +1,27 @@
 import { useState, useRef, useMemo } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Mail, CheckCircle, AlertCircle, Camera, X } from 'lucide-react';
+import { Mail, CircleCheck, CircleAlert, Camera, Trash2, Pencil } from 'lucide-react';
 import {
+  Alert,
+  Avatar,
+  Badge,
   Button,
   Input,
+  Select,
+  Textarea,
   Card,
   CardHeader,
   CardTitle,
   CardDescription,
   CardContent,
+  CardFooter,
+  ConfirmDialog,
+  PageHeader,
+  toast,
 } from '@/components/ui';
-import { api, ApiError } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { formatDateTime } from '@/lib/utils';
+import { formatDateTime, getErrorMessage } from '@/lib/utils';
 
 const LOCALE_OPTIONS = [
   { value: 'en-US', label: 'English (US)' },
@@ -62,7 +71,7 @@ export function PortalPage() {
   const { user, checkAuth } = useAuthStore();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [confirmRemoveAvatar, setConfirmRemoveAvatar] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const groupedTimezones = useMemo(() => getGroupedTimezones(), []);
 
@@ -101,29 +110,21 @@ export function PortalPage() {
     onSuccess: () => {
       setEditing(false);
       setError('');
-      setSuccess('Profile updated');
+      toast.success('Profile updated');
       checkAuth();
-      setTimeout(() => setSuccess(''), 3000);
     },
     onError: (err) => {
-      if (err instanceof ApiError) {
-        const data = err.data as { error?: string } | undefined;
-        setError(data?.error || 'Failed to update profile');
-      }
+      setError(getErrorMessage(err, 'Failed to update profile'));
     },
   });
 
   const resendVerificationMutation = useMutation({
     mutationFn: () => api.auth.resendVerification(),
     onSuccess: () => {
-      setSuccess('Verification email sent');
-      setTimeout(() => setSuccess(''), 3000);
+      toast.success('Verification email sent', { description: `Check the inbox for ${user?.email}.` });
     },
     onError: (err) => {
-      if (err instanceof ApiError) {
-        const data = err.data as { error?: string } | undefined;
-        setError(data?.error || 'Failed to send verification email');
-      }
+      toast.error('Failed to send verification email', { description: getErrorMessage(err, 'Try again in a moment.') });
     },
   });
 
@@ -131,14 +132,10 @@ export function PortalPage() {
     mutationFn: (file: File) => api.auth.uploadAvatar(file),
     onSuccess: () => {
       checkAuth();
-      setSuccess('Avatar updated');
-      setTimeout(() => setSuccess(''), 3000);
+      toast.success('Avatar updated');
     },
     onError: (err) => {
-      if (err instanceof ApiError) {
-        const data = err.data as { error?: string } | undefined;
-        setError(data?.error || 'Failed to upload avatar');
-      }
+      toast.error('Failed to upload avatar', { description: getErrorMessage(err, 'Use a JPEG, PNG, GIF or WebP image.') });
     },
   });
 
@@ -146,14 +143,12 @@ export function PortalPage() {
     mutationFn: () => api.auth.removeAvatar(),
     onSuccess: () => {
       checkAuth();
-      setSuccess('Avatar removed');
-      setTimeout(() => setSuccess(''), 3000);
+      setConfirmRemoveAvatar(false);
+      toast.success('Avatar removed');
     },
     onError: (err) => {
-      if (err instanceof ApiError) {
-        const data = err.data as { error?: string } | undefined;
-        setError(data?.error || 'Failed to remove avatar');
-      }
+      setConfirmRemoveAvatar(false);
+      toast.error('Failed to remove avatar', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
@@ -166,247 +161,247 @@ export function PortalPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-serif">Profile</h1>
-        <p className="text-fg-muted mt-1">Manage your account information</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Profile" description="Manage your account information" />
 
-      {error && (
-        <div className="bg-error-muted border border-error text-error px-4 py-3 rounded-sm text-sm">
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="bg-accent-muted border border-accent text-accent px-4 py-3 rounded-sm text-sm">
-          {success}
-        </div>
-      )}
-
-      <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-4">
-              <div className="relative group">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/gif,image/webp"
-                  onChange={handleAvatarChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-16 h-16 rounded-sm bg-accent-muted flex items-center justify-center text-accent text-2xl font-medium overflow-hidden relative"
-                >
-                  {user?.avatarUrl ? (
-                    <img src={user.avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-                  ) : (
-                    user?.email?.[0]?.toUpperCase() || '?'
-                  )}
-                  <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Camera className="h-5 w-5 text-white" />
-                  </div>
-                </button>
-                {user?.avatarUrl && (
-                  <button
-                    type="button"
-                    onClick={() => removeAvatarMutation.mutate()}
-                    className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-error rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <X className="h-3 w-3 text-white" />
-                  </button>
-                )}
-              </div>
-              <div>
-                <CardTitle>{user?.displayName || user?.email}</CardTitle>
-                <CardDescription className="flex items-center gap-2">
-                  <Mail className="h-3.5 w-3.5" />
-                  {user?.email}
-                  {user?.emailVerified ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-accent">
-                      <CheckCircle className="h-3 w-3" /> Verified
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs text-error">
-                      <AlertCircle className="h-3 w-3" /> Unverified
-                      <button
-                        onClick={() => resendVerificationMutation.mutate()}
-                        className="text-accent hover:underline ml-1"
-                        disabled={resendVerificationMutation.isPending}
-                      >
-                        Resend
-                      </button>
-                    </span>
-                  )}
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="flex gap-4 text-sm text-fg-muted">
-              {user?.createdAt && (
-                <span>Joined {formatDateTime(user.createdAt)}</span>
+      <Card>
+        <CardContent className="flex flex-col gap-5 sm:flex-row sm:items-center">
+          <Avatar src={user?.avatarUrl} name={user?.email} size="xl" />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-2xl leading-tight">{user?.displayName || user?.email}</h2>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-fg-muted">
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{user?.email}</span>
+              </span>
+              {user?.emailVerified ? (
+                <Badge variant="success" icon={<CircleCheck />}>
+                  Verified
+                </Badge>
+              ) : (
+                <Badge variant="warning" icon={<CircleAlert />}>
+                  Unverified
+                </Badge>
               )}
-              {user?.lastLoginAt && (
-                <span>Last login {formatDateTime(user.lastLoginAt)}</span>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base">Personal Information</CardTitle>
-                <CardDescription>Update your profile details</CardDescription>
-              </div>
-              {!editing && (
-                <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-                  Edit
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                onChange={handleAvatarChange}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Camera />}
+                onClick={() => fileInputRef.current?.click()}
+                isLoading={uploadAvatarMutation.isPending}
+              >
+                {user?.avatarUrl ? 'Change photo' : 'Upload photo'}
+              </Button>
+              {user?.avatarUrl && (
+                <Button variant="ghost" size="sm" icon={<Trash2 />} onClick={() => setConfirmRemoveAvatar(true)}>
+                  Remove photo
                 </Button>
               )}
             </div>
-          </CardHeader>
-          <CardContent>
-            {editing ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setError('');
-                  updateProfileMutation.mutate();
-                }}
-                className="space-y-4"
-              >
-                <div className="grid grid-cols-2 gap-4">
-                  <Input
-                    label="Username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="username"
-                  />
-                  <Input
-                    label="Display Name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Display Name"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <Input
-                    label="First Name"
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    placeholder="First"
-                  />
-                  <Input
-                    label="Last Name"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    placeholder="Last"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1.5">Bio</label>
-                  <textarea
-                    className="w-full min-h-20 bg-bg-base border border-border-default rounded px-3 py-2 text-sm"
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    placeholder="Tell us about yourself"
-                    maxLength={500}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <Input
-                    label="Phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+1 (555) 000-0000"
-                  />
-                  <div>
-                    <label className="block text-sm font-medium mb-1.5">Locale</label>
-                    <select
-                      value={locale}
-                      onChange={(e) => setLocale(e.target.value)}
-                      className="w-full h-9 bg-bg-base border border-border-default rounded px-3 text-sm"
-                    >
-                      <option value="">Select locale</option>
-                      {LOCALE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label} ({opt.value})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1.5">Timezone</label>
-                  <select
-                    value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                    className="w-full h-9 bg-bg-base border border-border-default rounded px-3 text-sm"
-                  >
-                    <option value="">Select timezone</option>
-                    {Object.entries(groupedTimezones).map(([region, zones]) => (
-                      <optgroup key={region} label={region}>
-                        {zones.map((tz) => (
-                          <option key={tz} value={tz}>
-                            {tz.replace(/_/g, ' ')}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setEditing(false);
-                      setError('');
-                      resetForm();
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" isLoading={updateProfileMutation.isPending}>
-                    Save Changes
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              <div className="space-y-3">
-                <ProfileField label="Username" value={user?.username} />
-                <ProfileField label="Display Name" value={user?.displayName} />
-                <div className="grid grid-cols-2 gap-4">
-                  <ProfileField label="First Name" value={user?.firstName} />
-                  <ProfileField label="Last Name" value={user?.lastName} />
-                </div>
-                <ProfileField label="Bio" value={user?.bio} />
-                <ProfileField label="Phone" value={user?.phone} />
-                <div className="grid grid-cols-2 gap-4">
-                  <ProfileField label="Locale" value={user?.locale} />
-                  <ProfileField label="Timezone" value={user?.timezone} />
-                </div>
+          </div>
+        </CardContent>
+        <CardFooter className="flex-wrap gap-x-6 gap-y-1 text-xs text-fg-muted">
+          {user?.createdAt && (
+            <span>Joined {formatDateTime(user.createdAt)}</span>
+          )}
+          {user?.lastLoginAt && (
+            <span>Last login {formatDateTime(user.lastLoginAt)}</span>
+          )}
+        </CardFooter>
+      </Card>
+
+      {user && !user.emailVerified && (
+        <Alert
+          variant="warning"
+          title="Verify your email address"
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => resendVerificationMutation.mutate()}
+              isLoading={resendVerificationMutation.isPending}
+            >
+              Resend email
+            </Button>
+          }
+        >
+          Open the verification link emailed to {user.email}. If it has not arrived, send a new one.
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader className="flex items-start justify-between gap-3">
+          <div>
+            <CardTitle>Personal information</CardTitle>
+            <CardDescription>Update your profile details</CardDescription>
+          </div>
+          {!editing && (
+            <Button variant="secondary" size="sm" icon={<Pencil />} onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {editing ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setError('');
+                updateProfileMutation.mutate();
+              }}
+              className="space-y-4"
+            >
+              {error && <Alert variant="error" title={error} />}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  label="Username"
+                  name="username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="username"
+                  autoFocus
+                />
+                <Input
+                  label="Display name"
+                  name="displayName"
+                  autoComplete="nickname"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Display Name"
+                />
               </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  label="First name"
+                  name="firstName"
+                  autoComplete="given-name"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="First"
+                />
+                <Input
+                  label="Last name"
+                  name="lastName"
+                  autoComplete="family-name"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="Last"
+                />
+              </div>
+              <Textarea
+                label="Bio"
+                name="bio"
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="Tell us about yourself"
+                maxLength={500}
+                hint={`${bio.length}/500 characters`}
+              />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  label="Phone"
+                  name="phone"
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+1 (555) 000-0000"
+                />
+                <Select label="Locale" name="locale" value={locale} onChange={(e) => setLocale(e.target.value)}>
+                  <option value="">Select locale</option>
+                  {LOCALE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label} ({opt.value})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <Select label="Timezone" name="timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                <option value="">Select timezone</option>
+                {Object.entries(groupedTimezones).map(([region, zones]) => (
+                  <optgroup key={region} label={region}>
+                    {zones.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </Select>
+              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setEditing(false);
+                    setError('');
+                    resetForm();
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" isLoading={updateProfileMutation.isPending}>
+                  Save changes
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+              <ProfileField label="Username" value={user?.username} />
+              <ProfileField label="Display name" value={user?.displayName} />
+              <ProfileField label="First name" value={user?.firstName} />
+              <ProfileField label="Last name" value={user?.lastName} />
+              <ProfileField label="Bio" value={user?.bio} className="sm:col-span-2" />
+              <ProfileField label="Phone" value={user?.phone} />
+              <ProfileField label="Locale" value={user?.locale} />
+              <ProfileField label="Timezone" value={user?.timezone} />
+            </dl>
+          )}
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        isOpen={confirmRemoveAvatar}
+        onClose={() => setConfirmRemoveAvatar(false)}
+        onConfirm={() => removeAvatarMutation.mutate()}
+        title="Remove your photo?"
+        description="Your profile will show your initial instead. You can upload a new photo at any time."
+        confirmLabel="Remove photo"
+        destructive
+        isLoading={removeAvatarMutation.isPending}
+      />
     </div>
   );
 }
 
-function ProfileField({ label, value }: { label: string; value: string | null | undefined }) {
+function ProfileField({
+  label,
+  value,
+  className,
+}: {
+  label: string;
+  value: string | null | undefined;
+  className?: string;
+}) {
   return (
-    <div>
-      <p className="text-xs text-fg-muted mb-0.5">{label}</p>
-      <p className="text-sm">{value || <span className="text-fg-subtle">Not set</span>}</p>
+    <div className={className}>
+      <dt className="text-xs font-medium text-fg-subtle">{label}</dt>
+      <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-fg">
+        {value || <span className="text-fg-subtle">Not set</span>}
+      </dd>
     </div>
   );
 }

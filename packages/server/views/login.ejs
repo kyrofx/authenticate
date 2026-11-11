@@ -1,267 +1,164 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign in</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&family=JetBrains+Mono&display=swap" rel="stylesheet">
+  <%- include('partials/head') %>
+  <title><%= requiresTwoFactor ? 'Two-step verification' : 'Sign in' %> - <%= clientName %></title>
   <% if (turnstileSiteKey) { %>
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   <% } %>
-  <style nonce="<%= cspNonce %>">
-    :root {
-      --bg-base: #0a0a0a;
-      --bg-surface: #111111;
-      --bg-subtle: #1f1f1f;
-      --fg-default: #fafafa;
-      --fg-muted: #a1a1a1;
-      --fg-subtle: #6b6b6b;
-      --border-default: #262626;
-      --border-focus: #f97316;
-      --accent: #f97316;
-      --accent-hover: #ea580c;
-      --accent-muted: rgba(249, 115, 22, 0.125);
-      --accent-fg: #0a0a0a;
-      --error: #ef4444;
-      --error-muted: rgba(239, 68, 68, 0.125);
-      --radius-sm: 2px;
-      --radius-md: 4px;
-    }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
-    body {
-      font-family: 'Inter', system-ui, sans-serif;
-      background-color: var(--bg-base);
-      color: var(--fg-default);
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      line-height: 1.5;
-    }
-
-    <% if (loginBackground) { %>
-    .bg-image {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      background: url('<%= loginBackground %>') center/cover no-repeat;
-    }
-    .bg-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 1;
-      background: rgba(0, 0, 0, 0.6);
-      backdrop-filter: blur(2px);
-    }
-    <% } %>
-
-    .container { width: 100%; max-width: 400px; position: relative; z-index: 2; }
-
-    .card {
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-md);
-      padding: 32px;
-    }
-
-    .logo {
-      width: 48px;
-      height: 48px;
-      border-radius: var(--radius-sm);
-      margin-bottom: 24px;
-    }
-
-    h1 {
-      font-family: 'Instrument Serif', Georgia, serif;
-      font-size: 24px;
-      font-weight: 400;
-      margin-bottom: 8px;
-    }
-
-    .subtitle {
-      color: var(--fg-muted);
-      font-size: 14px;
-      margin-bottom: 24px;
-    }
-
-    .form-group { margin-bottom: 16px; }
-
-    label {
-      display: block;
-      font-size: 14px;
-      color: var(--fg-muted);
-      margin-bottom: 6px;
-    }
-
-    input[type="email"],
-    input[type="password"],
-    input[type="text"] {
-      width: 100%;
-      padding: 10px 12px;
-      background-color: var(--bg-base);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-sm);
-      color: var(--fg-default);
-      font-size: 14px;
-      font-family: inherit;
-      transition: border-color 150ms;
-    }
-
-    input:focus {
-      outline: none;
-      border-color: var(--border-focus);
-      box-shadow: 0 0 0 3px var(--accent-muted);
-    }
-
-    input::placeholder { color: var(--fg-subtle); }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 10px 16px;
-      font-size: 14px;
-      font-weight: 500;
-      font-family: inherit;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      transition: all 150ms;
-      text-decoration: none;
-    }
-
-    .btn-primary {
-      width: 100%;
-      background-color: var(--accent);
-      color: var(--accent-fg);
-      border: none;
-    }
-
-    .btn-primary:hover { background-color: var(--accent-hover); }
-
-    .error-message {
-      background-color: var(--error-muted);
-      border: 1px solid var(--error);
-      color: var(--error);
-      padding: 12px;
-      border-radius: var(--radius-sm);
-      font-size: 14px;
-      margin-bottom: 16px;
-    }
-
-    .footer-text {
-      text-align: center;
-      font-size: 12px;
-      color: var(--fg-subtle);
-      margin-top: 24px;
-    }
-
-    .footer-text a { color: var(--fg-subtle); }
-    .footer-text a:hover { color: var(--fg-muted); }
-
-    .totp-input {
-      font-family: 'JetBrains Mono', monospace;
-      letter-spacing: 0.5em;
-      text-align: center;
-    }
-
-    .turnstile-wrapper {
-      margin-bottom: 16px;
-      display: flex;
-      justify-content: center;
-    }
-  </style>
 </head>
 <body>
   <% if (loginBackground) { %>
-    <div class="bg-image"></div>
+    <img class="bg-image" src="<%= loginBackground %>" alt="" aria-hidden="true">
     <div class="bg-overlay"></div>
+  <% } else { %>
+    <div class="rings" aria-hidden="true"></div>
   <% } %>
-  <div class="container">
-    <div class="card">
-      <% if (clientLogo) { %>
-        <img src="<%= clientLogo %>" alt="<%= clientName %>" class="logo">
-      <% } else { %>
-        <img src="/static/logo-small.png" alt="Aegis" class="logo" style="width: auto; height: 28px; border-radius: 0;">
-      <% } %>
-      <h1>Sign in</h1>
-      <p class="subtitle">to continue to <%= clientName %></p>
 
-      <% if (error) { %>
-        <div class="error-message"><%= error %></div>
-      <% } %>
-
-      <form method="post" action="/interaction/<%= uid %>/login">
-        <% if (!requiresTwoFactor) { %>
-        <div class="form-group">
-          <label for="email">Email</label>
-          <input
-            type="email"
-            id="email"
-            name="email"
-            value="<%= email || '' %>"
-            placeholder="you@example.com"
-            required
-            autocomplete="email"
-            autofocus
-            maxlength="254"
-          >
-        </div>
-
-        <div class="form-group">
-          <label for="password">Password</label>
-          <input
-            type="password"
-            id="password"
-            name="password"
-            placeholder="Enter your password"
-            required
-            autocomplete="current-password"
-            maxlength="128"
-          >
-        </div>
+  <main class="page">
+    <div class="column">
+      <div class="card">
+        <% if (clientLogo) { %>
+          <img src="<%= clientLogo %>" alt="<%= clientName %>" class="client-logo">
         <% } else { %>
-          <div class="form-group">
-            <label for="totpCode">Two-factor code</label>
-            <input
-              type="text"
-              id="totpCode"
-              name="totpCode"
-              placeholder="000000"
-              class="totp-input"
-              maxlength="20"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              autofocus
-              required
-            >
-          </div>
+          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
         <% } %>
 
-        <% if (turnstileSiteKey) { %>
-          <div class="turnstile-wrapper">
-            <div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>" data-theme="dark"></div>
-          </div>
+        <% if (!requiresTwoFactor) { %>
+          <h1>Sign in</h1>
+          <p class="lede">to continue to <strong><%= clientName %></strong></p>
+        <% } else { %>
+          <h1>Two-step verification</h1>
+          <p class="lede" id="totpHelp">Enter the 6-digit code from your authenticator app to continue to <strong><%= clientName %></strong>.</p>
         <% } %>
 
-        <button type="submit" class="btn btn-primary" id="submitBtn">
-          Sign in
-        </button>
-      </form>
+        <div class="stack">
+          <%
+            // The server announces the second step through `error`. The heading already
+            // says it, so that one prompt is not shown as a failure. Anything else
+            // (missing or wrong code, lockout) still is.
+            var isStepPrompt = requiresTwoFactor && error === 'Enter your two-factor code';
+          %>
+          <% if (error && !isStepPrompt) { %>
+            <div class="alert alert-error" role="alert">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+              <span><%= error %></span>
+            </div>
+          <% } %>
 
-      <div class="footer-text">
-        <a href="/interaction/<%= uid %>/abort">Cancel</a>
+          <form method="post" action="/interaction/<%= uid %>/login" class="stack-form" id="loginForm">
+            <% if (!requiresTwoFactor) { %>
+            <div class="field">
+              <label for="email">Email</label>
+              <input
+                class="input"
+                type="email"
+                id="email"
+                name="email"
+                value="<%= email || '' %>"
+                placeholder="you@example.com"
+                required
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                <%= email ? '' : 'autofocus' %>
+                maxlength="254"
+              >
+            </div>
+
+            <div class="field">
+              <label for="password">Password</label>
+              <div class="input-wrap">
+                <input
+                  class="input"
+                  type="password"
+                  id="password"
+                  name="password"
+                  placeholder="Enter your password"
+                  required
+                  autocomplete="current-password"
+                  <%= email ? 'autofocus' : '' %>
+                  maxlength="128"
+                >
+                <%- include('partials/password-toggle', { target: 'password' }) %>
+              </div>
+            </div>
+            <% } else { %>
+              <div class="field">
+                <label for="totpCode" id="totpLabel">Verification code</label>
+                <input
+                  type="text"
+                  id="totpCode"
+                  name="totpCode"
+                  placeholder="000000"
+                  class="input code-input"
+                  maxlength="20"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  aria-describedby="totpHelp"
+                  autofocus
+                  required
+                >
+              </div>
+              <button type="button" class="btn-link" id="recoveryToggle">Use a recovery code instead</button>
+            <% } %>
+
+            <% if (turnstileSiteKey) { %>
+              <div class="turnstile-wrapper">
+                <div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>" data-theme="dark"></div>
+              </div>
+            <% } %>
+
+            <button type="submit" class="btn btn-primary btn-block" id="submitBtn">
+              <%= requiresTwoFactor ? 'Verify' : 'Sign in' %>
+            </button>
+          </form>
+        </div>
+
+        <div class="card-footer">
+          <a href="/interaction/<%= uid %>/abort">Cancel and go back</a>
+        </div>
       </div>
+
+      <% if (clientLogo) { %>
+        <p class="secured-by">Secured by <img src="/static/logo-small.png" alt="Aegis"></p>
+      <% } %>
     </div>
-  </div>
+  </main>
+
+  <%- include('partials/scripts') %>
   <script nonce="<%= cspNonce %>">
     (function() {
-      var form = document.querySelector('form');
+      // Match the captcha to the page theme before the widget renders.
+      var widget = document.querySelector('.cf-turnstile');
+      if (widget && document.documentElement.classList.contains('light')) {
+        widget.setAttribute('data-theme', 'light');
+      }
+
+      // Recovery codes are letters and digits, so the numeric keypad has to go.
+      var recoveryToggle = document.getElementById('recoveryToggle');
+      var totpInput = document.getElementById('totpCode');
+      if (recoveryToggle && totpInput) {
+        var totpLabel = document.getElementById('totpLabel');
+        var usingRecovery = false;
+        recoveryToggle.addEventListener('click', function() {
+          usingRecovery = !usingRecovery;
+          totpInput.value = '';
+          totpInput.setAttribute('inputmode', usingRecovery ? 'text' : 'numeric');
+          totpInput.setAttribute('placeholder', usingRecovery ? 'XXXX-XXXX-XXXX' : '000000');
+          totpInput.setAttribute('autocomplete', usingRecovery ? 'off' : 'one-time-code');
+          totpLabel.textContent = usingRecovery ? 'Recovery code' : 'Verification code';
+          recoveryToggle.textContent = usingRecovery ? 'Use an authenticator code instead' : 'Use a recovery code instead';
+          totpInput.focus();
+        });
+      }
+
+      var form = document.getElementById('loginForm');
       var btn = document.getElementById('submitBtn');
+      var idleLabel = btn.textContent;
+      var busyLabel = '<%= requiresTwoFactor ? 'Verifying...' : 'Signing in...' %>';
       var lastSubmit = 0;
       form.addEventListener('submit', function(e) {
         var now = Date.now();
@@ -271,10 +168,10 @@
         }
         lastSubmit = now;
         btn.disabled = true;
-        btn.textContent = 'Signing in...';
+        btn.textContent = busyLabel;
         setTimeout(function() {
           btn.disabled = false;
-          btn.textContent = 'Sign in';
+          btn.textContent = idleLabel;
         }, 3000);
       });
     })();

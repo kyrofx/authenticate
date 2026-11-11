@@ -1,192 +1,79 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Authorize</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500&display=swap" rel="stylesheet">
-  <style nonce="<%= cspNonce %>">
-    :root {
-      --bg-base: #0a0a0a;
-      --bg-surface: #111111;
-      --bg-subtle: #1f1f1f;
-      --fg-default: #fafafa;
-      --fg-muted: #a1a1a1;
-      --fg-subtle: #6b6b6b;
-      --border-default: #262626;
-      --accent: #f97316;
-      --accent-hover: #ea580c;
-      --accent-fg: #0a0a0a;
-      --radius-sm: 2px;
-      --radius-md: 4px;
-    }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
-    body {
-      font-family: 'Inter', system-ui, sans-serif;
-      background-color: var(--bg-base);
-      color: var(--fg-default);
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      line-height: 1.5;
-    }
-
-    .container { width: 100%; max-width: 400px; }
-
-    .card {
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-md);
-      padding: 32px;
-    }
-
-    .logo {
-      width: 48px;
-      height: 48px;
-      border-radius: var(--radius-sm);
-      margin-bottom: 24px;
-    }
-
-    h1 {
-      font-family: 'Instrument Serif', Georgia, serif;
-      font-size: 24px;
-      font-weight: 400;
-      margin-bottom: 8px;
-    }
-
-    .subtitle {
-      color: var(--fg-muted);
-      font-size: 14px;
-      margin-bottom: 24px;
-    }
-
-    .scope-list {
-      list-style: none;
-      margin: 16px 0 24px;
-    }
-
-    .scope-item {
-      display: flex;
-      align-items: center;
-      padding: 12px;
-      background-color: var(--bg-subtle);
-      border-radius: var(--radius-sm);
-      margin-bottom: 8px;
-      font-size: 14px;
-    }
-
-    .scope-item:last-child { margin-bottom: 0; }
-
-    .scope-icon {
-      width: 20px;
-      height: 20px;
-      margin-right: 12px;
-      flex-shrink: 0;
-    }
-
-    .scope-name { color: var(--fg-default); }
-    .scope-desc { color: var(--fg-muted); font-size: 12px; margin-top: 2px; }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 10px 16px;
-      font-size: 14px;
-      font-weight: 500;
-      font-family: inherit;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      transition: all 150ms;
-      text-decoration: none;
-    }
-
-    .btn-primary {
-      background-color: var(--accent);
-      color: var(--accent-fg);
-      border: none;
-    }
-
-    .btn-primary:hover { background-color: var(--accent-hover); }
-
-    .btn-secondary {
-      background-color: transparent;
-      color: var(--fg-muted);
-      border: 1px solid var(--border-default);
-    }
-
-    .btn-secondary:hover {
-      background-color: var(--bg-subtle);
-      color: var(--fg-default);
-    }
-
-    .button-group {
-      display: flex;
-      gap: 12px;
-    }
-
-    .button-group .btn { flex: 1; }
-  </style>
+  <%- include('partials/head') %>
+  <title>Authorize <%= clientName %></title>
 </head>
 <body>
-  <div class="container">
-    <div class="card">
-      <% if (clientLogo) { %>
-        <img src="<%= clientLogo %>" alt="<%= clientName %>" class="logo">
-      <% } else { %>
-        <img src="/static/logo-small.png" alt="Aegis" class="logo" style="width: auto; height: 28px; border-radius: 0;">
-      <% } %>
-      <h1>Authorize</h1>
-      <p class="subtitle"><%= clientName %> wants to access your account</p>
+  <div class="rings" aria-hidden="true"></div>
 
-      <ul class="scope-list">
-        <% requestedScopes.forEach(function(s) { %>
-          <li class="scope-item">
-            <svg class="scope-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <% if (s === 'openid') { %>
-                <circle cx="12" cy="7" r="4"/>
-                <path d="M5.5 21a7.5 7.5 0 0 1 13 0"/>
-              <% } else if (s === 'email') { %>
-                <rect x="2" y="4" width="20" height="16" rx="2"/>
-                <path d="M22 6l-10 7L2 6"/>
-              <% } else if (s === 'profile') { %>
-                <circle cx="12" cy="7" r="4"/>
-                <path d="M5.5 21a7.5 7.5 0 0 1 13 0"/>
-              <% } else { %>
-                <circle cx="12" cy="12" r="10"/>
-                <path d="M12 8v4l3 3"/>
-              <% } %>
-            </svg>
-            <div>
-              <div class="scope-name">
-                <% if (s === 'openid') { %>
-                  Verify your identity
-                <% } else if (s === 'email') { %>
-                  View your email address
-                <% } else if (s === 'profile') { %>
-                  View your profile information
-                <% } else { %>
-                  <%= s %>
-                <% } %>
-              </div>
-            </div>
-          </li>
-        <% }); %>
-      </ul>
+  <main class="page">
+    <div class="column">
+      <div class="card">
+        <% if (clientLogo) { %>
+          <img src="<%= clientLogo %>" alt="<%= clientName %>" class="client-logo">
+        <% } else { %>
+          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
+        <% } %>
+        <h1>Authorize</h1>
+        <p class="lede"><strong><%= clientName %></strong> wants to access your account</p>
 
-      <div class="button-group">
-        <a href="/interaction/<%= uid %>/abort" class="btn btn-secondary">Deny</a>
-        <form method="post" action="/interaction/<%= uid %>/consent" style="flex: 1;">
-          <button type="submit" class="btn btn-primary" style="width: 100%;">Allow</button>
-        </form>
+        <div class="stack">
+          <% if (requestedScopes.length > 0) { %>
+          <div>
+            <p class="label" id="scopeHeading">If you allow, it will be able to:</p>
+            <ul class="scope-list" aria-labelledby="scopeHeading">
+              <% requestedScopes.forEach(function(s) { %>
+                <li class="scope-item">
+                  <svg class="scope-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <% if (s === 'openid') { %>
+                      <path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6L12 3Z"/>
+                      <path d="m9 12 2 2 4-4"/>
+                    <% } else if (s === 'email') { %>
+                      <rect x="2" y="4" width="20" height="16" rx="2"/>
+                      <path d="M22 6l-10 7L2 6"/>
+                    <% } else if (s === 'profile') { %>
+                      <circle cx="12" cy="7" r="4"/>
+                      <path d="M5.5 21a7.5 7.5 0 0 1 13 0"/>
+                    <% } else { %>
+                      <circle cx="12" cy="12" r="10"/>
+                      <path d="M12 8v4l3 3"/>
+                    <% } %>
+                  </svg>
+                  <div class="scope-name">
+                    <% if (s === 'openid') { %>
+                      Verify your identity
+                    <% } else if (s === 'email') { %>
+                      View your email address
+                    <% } else if (s === 'profile') { %>
+                      View your profile information
+                    <% } else if (s === 'offline_access') { %>
+                      Stay connected while you are away
+                    <% } else { %>
+                      <span class="scope-raw"><%= s %></span>
+                    <% } %>
+                  </div>
+                </li>
+              <% }); %>
+            </ul>
+          </div>
+          <% } %>
+
+          <div class="button-row">
+            <a href="/interaction/<%= uid %>/abort" class="btn btn-secondary">Deny</a>
+            <form method="post" action="/interaction/<%= uid %>/consent">
+              <button type="submit" class="btn btn-primary">Allow</button>
+            </form>
+          </div>
+        </div>
+
+        <p class="fine-print">Only allow applications you trust.</p>
       </div>
+
+      <% if (clientLogo) { %>
+        <p class="secured-by">Secured by <img src="/static/logo-small.png" alt="Aegis"></p>
+      <% } %>
     </div>
-  </div>
+  </main>
 </body>
 </html>

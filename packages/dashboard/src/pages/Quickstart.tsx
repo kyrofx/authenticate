@@ -2,10 +2,14 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
   Globe, Smartphone, Server, Tv, Monitor, Copy, Check,
-  ChevronRight, Wand2, ArrowLeft, Loader2,
+  ChevronRight, Wand2, ArrowLeft,
 } from 'lucide-react';
-import { Button, Input, Card, CardHeader, CardTitle, CardContent, Badge, Modal } from '@/components/ui';
+import {
+  Alert, Button, Input, Card, CardHeader, CardTitle, CardDescription, CardContent, Badge,
+  ConfirmDialog, CopyField, IconTile, PageHeader, SecretPanel, toast,
+} from '@/components/ui';
 import { api } from '@/lib/api';
+import { cn, copyText, getErrorMessage } from '@/lib/utils';
 
 type Scenario = 'web-app' | 'spa' | 'm2m' | 'mobile' | 'device';
 
@@ -87,9 +91,17 @@ const SCENARIOS: Record<Scenario, ScenarioConfig> = {
     requirePkce: false,
     scope: 'openid profile email offline_access',
     needsApiKey: false,
-    defaultRedirect: 'https://localhost',
+    // Unused by the device flow, but native clients may only register loopback
+    // http, custom-scheme, or non-localhost https redirect URIs.
+    defaultRedirect: 'http://127.0.0.1/callback',
   },
 };
+
+// Least privilege for generated keys: enough to look up a user and verify a
+// token, and they expire. Broader scopes are an explicit choice on the API
+// Keys page.
+const QUICKSTART_API_KEY_SCOPES = ['user:read', 'token:verify'];
+const QUICKSTART_API_KEY_TTL_DAYS = 90;
 
 function getIssuerUrl(): string {
   // In production, the issuer is the auth server origin (not the dashboard)
@@ -101,12 +113,16 @@ function generatePrompt(opts: {
   scenario: Scenario;
   appName: string;
   clientId: string;
-  clientSecret: string | null;
-  apiKey: string | null;
+  hasClientSecret: boolean;
+  hasApiKey: boolean;
   redirectUri: string;
   issuer: string;
 }): string {
-  const { scenario, appName, clientId, clientSecret, apiKey, redirectUri, issuer } = opts;
+  // SECURITY: this prompt is meant to be pasted into third-party AI tools, so
+  // it must never contain a live secret. Only public identifiers (issuer,
+  // client ID, redirect URI) are embedded; secrets are referenced by the name
+  // of the environment variable the developer sets locally.
+  const { scenario, appName, clientId, hasClientSecret, hasApiKey, redirectUri, issuer } = opts;
   const cfg = SCENARIOS[scenario];
 
   let prompt = `# Auth Integration Instructions for "${appName}"
@@ -121,12 +137,12 @@ You are integrating an application with an OAuth 2.0 / OpenID Connect identity p
 | Discovery URL | \`${issuer}/.well-known/openid-configuration\` |
 | Client ID | \`${clientId}\` |`;
 
-  if (clientSecret) {
-    prompt += `\n| Client Secret | \`${clientSecret}\` |`;
+  if (hasClientSecret) {
+    prompt += `\n| Client Secret | read from the \`AUTH_CLIENT_SECRET\` environment variable (never hardcode it) |`;
   }
 
-  if (apiKey) {
-    prompt += `\n| API Key (M2M) | \`${apiKey}\` |`;
+  if (hasApiKey) {
+    prompt += `\n| API Key | read from the \`AUTH_API_KEY\` environment variable (never hardcode it) |`;
   }
 
   prompt += `
@@ -152,12 +168,10 @@ You are integrating an application with an OAuth 2.0 / OpenID Connect identity p
     prompt += `\n| Device Authorization | \`${issuer}/device/auth\` |`;
   }
 
-  if (apiKey) {
+  if (hasApiKey) {
     prompt += `
-| Verify Token (API) | \`${issuer}/api/v1/verify-token\` |
-| User Lookup (API) | \`${issuer}/api/v1/users/:identifier\` |
-| User Roles (API) | \`${issuer}/api/v1/users/:id/roles\` |
-| Batch Users (API) | \`${issuer}/api/v1/users/batch\` |`;
+| Verify Token (API, scope \`token:verify\`) | \`${issuer}/api/v1/verify-token\` |
+| User Lookup (API, scope \`user:read\`) | \`${issuer}/api/v1/users/:identifier\` |`;
   }
 
   prompt += `
@@ -328,10 +342,11 @@ POST ${issuer}/api/v1/verify-token
 Authorization: Bearer {API_KEY}
 Content-Type: application/json
 
-{ "token": "{USER_ACCESS_TOKEN}" }
+{ "token": "{USER_ACCESS_TOKEN}", "clientId": "${clientId}" }
 \`\`\`
 
-API Key scopes: \`user:read\`, \`user:read:email\`, \`user:read:roles\`, \`user:batch\`, \`token:verify\`, \`client:read\`
+The generated API key carries only \`user:read\` and \`token:verify\`. Emails, roles, batch lookups and
+client listings need the additional scopes \`user:read:email\`, \`user:read:roles\`, \`user:batch\`, \`client:read\`.
 `;
   } else if (scenario === 'mobile') {
     prompt += `
@@ -442,11 +457,13 @@ Set these in your application:
 
 \`\`\`env
 AUTH_ISSUER=${issuer}
-AUTH_CLIENT_ID=${clientId}${clientSecret ? `\nAUTH_CLIENT_SECRET=${clientSecret}` : ''}${apiKey ? `\nAUTH_API_KEY=${apiKey}` : ''}
+AUTH_CLIENT_ID=${clientId}${hasClientSecret ? '\nAUTH_CLIENT_SECRET=<set locally - do not paste the real value into this conversation>' : ''}${hasApiKey ? '\nAUTH_API_KEY=<set locally - do not paste the real value into this conversation>' : ''}
 AUTH_REDIRECT_URI=${redirectUri}
 \`\`\`
 
-Use these exact values. The client has already been created and configured on the auth server.
+Use these exact non-secret values. The client has already been created and configured on the auth server.
+Secrets live only in the developer's local environment: read them from the environment variables above,
+never ask for them, and never write them into source files, logs, or commits.
 Write production-ready code that handles errors, token refresh, and session management.`;
 
   return prompt;
@@ -459,6 +476,7 @@ export function QuickstartPage() {
   const [redirectUri, setRedirectUri] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedEnv, setCopiedEnv] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [generatedPrompt, setGeneratedPrompt] = useState('');
   const [credentials, setCredentials] = useState<{
     clientId: string;
@@ -490,7 +508,8 @@ export function QuickstartPage() {
       if (cfg.needsApiKey) {
         const apiKeyResult = await api.admin.apiKeys.create({
           name: `${appName || cfg.label} API Key`,
-          scopes: ['user:read', 'user:read:email', 'user:read:roles', 'user:batch', 'token:verify', 'client:read'],
+          scopes: QUICKSTART_API_KEY_SCOPES,
+          expiresInDays: QUICKSTART_API_KEY_TTL_DAYS,
         });
         generatedApiKey = apiKeyResult.key || null;
       }
@@ -508,8 +527,8 @@ export function QuickstartPage() {
         scenario: scenario!,
         appName: appName || `${cfg.label} Client`,
         clientId: creds.clientId,
-        clientSecret: creds.clientSecret,
-        apiKey: creds.apiKey,
+        hasClientSecret: Boolean(creds.clientSecret),
+        hasApiKey: Boolean(creds.apiKey),
         redirectUri: redirectUri || cfg.defaultRedirect,
         issuer: getIssuerUrl(),
       });
@@ -519,7 +538,11 @@ export function QuickstartPage() {
   });
 
   const copyToClipboard = async (text: string, type: 'prompt' | 'env') => {
-    await navigator.clipboard.writeText(text);
+    const ok = await copyText(text);
+    if (!ok) {
+      toast.error('Could not copy', { description: 'Select the text and copy it manually.' });
+      return;
+    }
     if (type === 'prompt') {
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 2000);
@@ -552,253 +575,298 @@ export function QuickstartPage() {
     setCopiedEnv(false);
   };
 
+  const stepIndex = step === 'choose' ? 0 : step === 'configure' ? 1 : 2;
+  const stepLabels = ['Choose a type', 'Configure', 'Credentials and prompt'];
+
   return (
-    <div className="space-y-6 max-w-3xl">
-      <div>
-        <h1 className="text-3xl font-serif">Quickstart</h1>
-        <p className="text-fg-muted mt-1">
-          Generate a ready-to-paste prompt for AI coding assistants with real credentials
-        </p>
-      </div>
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Quickstart"
+        description="Create an OAuth client and get a secret-free integration prompt for AI coding assistants"
+      />
+
+      <ol className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs" aria-label="Quickstart progress">
+        {stepLabels.map((label, index) => {
+          const done = index < stepIndex;
+          const current = index === stepIndex;
+          return (
+            <li key={label} className="flex items-center gap-2" aria-current={current ? 'step' : undefined}>
+              <span
+                className={cn(
+                  'tabular flex h-5 w-5 items-center justify-center rounded-full border text-2xs font-medium',
+                  current
+                    ? 'border-accent bg-accent text-accent-fg'
+                    : done
+                      ? 'border-accent-border bg-accent-muted text-accent-text'
+                      : 'border-border text-fg-subtle'
+                )}
+                aria-hidden="true"
+              >
+                {done ? <Check className="h-3 w-3" strokeWidth={3} /> : index + 1}
+              </span>
+              <span className={current ? 'font-medium text-fg' : 'text-fg-muted'}>
+                <span className="sr-only">
+                  Step {index + 1}{done ? ', completed' : ''}:{' '}
+                </span>
+                {label}
+              </span>
+              {index < stepLabels.length - 1 && <span className="ml-1 h-px w-6 bg-border" aria-hidden="true" />}
+            </li>
+          );
+        })}
+      </ol>
 
       {step === 'choose' && (
         <div className="space-y-4">
-          <p className="text-sm text-fg-muted">
+          <p className="max-w-prose text-sm text-fg-muted">
             Choose your application type. This will create an OAuth client with the correct settings
-            and generate an integration prompt you can paste into Claude, ChatGPT, Cursor, or any AI assistant.
+            and generate an integration prompt for AI coding assistants. The prompt contains no secrets:
+            credentials stay in your local environment file.
           </p>
-          <div className="grid grid-cols-1 gap-3">
+          <ul className="grid grid-cols-1 gap-3">
             {(Object.entries(SCENARIOS) as [Scenario, ScenarioConfig][]).map(([key, cfg]) => (
-              <button
-                key={key}
-                onClick={() => {
-                  setScenario(key);
-                  setRedirectUri(cfg.defaultRedirect);
-                  setStep('configure');
-                }}
-                className={`flex items-start gap-4 p-4 rounded-lg border text-left transition-all hover:border-accent hover:bg-accent-muted/30 ${
-                  scenario === key ? 'border-accent bg-accent-muted/30' : 'border-border-default bg-bg-surface'
-                }`}
-              >
-                <div className="w-10 h-10 rounded bg-bg-subtle flex items-center justify-center shrink-0">
-                  <cfg.icon className="h-5 w-5 text-fg-muted" />
-                </div>
-                <div className="flex-1">
-                  <div className="font-medium text-sm">{cfg.label}</div>
-                  <div className="text-xs text-fg-muted mt-0.5">{cfg.description}</div>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {cfg.grantTypes.map((gt) => (
-                      <span key={gt} className="text-[10px] px-1.5 py-0.5 rounded bg-bg-subtle text-fg-subtle border border-border-muted">
-                        {gt === 'authorization_code' ? 'Auth Code' :
-                         gt === 'client_credentials' ? 'Client Creds' :
-                         gt === 'refresh_token' ? 'Refresh' :
-                         gt.includes('device_code') ? 'Device Code' :
-                         gt.includes('ciba') ? 'CIBA' : gt}
-                      </span>
-                    ))}
-                    {cfg.requirePkce && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent-muted text-accent border border-accent">
-                        PKCE
-                      </span>
-                    )}
-                    {cfg.tokenEndpointAuthMethod === 'none' && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg-subtle text-fg-subtle border border-border-muted">
-                        Public Client
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4 text-fg-subtle mt-1 shrink-0" />
-              </button>
+              <li key={key}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScenario(key);
+                    setRedirectUri(cfg.defaultRedirect);
+                    setStep('configure');
+                  }}
+                  className={cn(
+                    'group flex w-full items-start gap-4 rounded-lg border p-4 text-left transition-colors duration-normal',
+                    'hover:border-accent-border hover:bg-bg-elevated',
+                    scenario === key ? 'border-accent-border bg-bg-elevated' : 'border-border bg-bg-surface'
+                  )}
+                >
+                  <span
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-muted bg-bg-subtle text-fg-muted group-hover:text-accent-text"
+                    aria-hidden="true"
+                  >
+                    <cfg.icon className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-fg">{cfg.label}</span>
+                    <span className="mt-0.5 block text-sm text-fg-muted">{cfg.description}</span>
+                    <span className="mt-2.5 flex flex-wrap gap-1.5">
+                      {cfg.grantTypes.map((gt) => (
+                        <Badge key={gt} variant="muted">
+                          {gt === 'authorization_code' ? 'Auth Code' :
+                           gt === 'client_credentials' ? 'Client Creds' :
+                           gt === 'refresh_token' ? 'Refresh' :
+                           gt.includes('device_code') ? 'Device Code' :
+                           gt.includes('ciba') ? 'CIBA' : gt}
+                        </Badge>
+                      ))}
+                      {cfg.requirePkce && <Badge variant="default">PKCE</Badge>}
+                      {cfg.tokenEndpointAuthMethod === 'none' && <Badge variant="muted">Public Client</Badge>}
+                    </span>
+                  </span>
+                  <ChevronRight
+                    className="mt-1 h-4 w-4 shrink-0 text-fg-subtle transition-transform duration-normal group-hover:translate-x-0.5 group-hover:text-fg"
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 
       {step === 'configure' && scenario && (
-        <div className="space-y-6">
-          <button
-            onClick={() => setStep('choose')}
-            className="flex items-center gap-1 text-sm text-fg-muted hover:text-fg transition-colors"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
+        <div className="space-y-4">
+          <Button variant="ghost" size="sm" icon={<ArrowLeft />} onClick={() => setStep('choose')} className="-ml-2">
             Back
-          </button>
+          </Button>
 
           <Card>
-            <CardHeader>
-              <div className="flex items-center gap-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                createMutation.mutate();
+              }}
+            >
+              <CardHeader className="flex items-start gap-3">
                 {(() => {
                   const Icon = SCENARIOS[scenario].icon;
                   return (
-                    <div className="w-10 h-10 rounded bg-accent-muted flex items-center justify-center">
-                      <Icon className="h-5 w-5 text-accent" />
-                    </div>
+                    <IconTile className="h-10 w-10 border-accent-border bg-accent-muted text-accent-text">
+                      <Icon />
+                    </IconTile>
                   );
                 })()}
                 <div>
                   <CardTitle>{SCENARIOS[scenario].label}</CardTitle>
-                  <p className="text-xs text-fg-muted mt-0.5">{SCENARIOS[scenario].description}</p>
+                  <CardDescription>{SCENARIOS[scenario].description}</CardDescription>
                 </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
+              </CardHeader>
+              <CardContent className="space-y-5">
                 <Input
-                  label="Application Name"
+                  label="Application name"
+                  optional
                   value={appName}
                   onChange={(e) => setAppName(e.target.value)}
                   placeholder={`My ${SCENARIOS[scenario].label}`}
+                  hint={`Defaults to "${SCENARIOS[scenario].label} Client" when left empty.`}
+                  autoComplete="off"
                 />
-                <div>
-                  <Input
-                    label="Redirect URI"
-                    value={redirectUri}
-                    onChange={(e) => setRedirectUri(e.target.value)}
-                    placeholder={SCENARIOS[scenario].defaultRedirect}
-                    className="font-mono text-xs"
-                  />
-                  <p className="text-xs text-fg-subtle mt-1">
-                    Where users return after authentication. Use your local dev URL for now.
-                  </p>
-                </div>
+                <Input
+                  label="Redirect URI"
+                  value={redirectUri}
+                  onChange={(e) => setRedirectUri(e.target.value)}
+                  placeholder={SCENARIOS[scenario].defaultRedirect}
+                  className="font-mono text-xs"
+                  hint="Where users return after authentication. Use your local dev URL for now."
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  inputMode="url"
+                />
 
-                <div className="bg-bg-subtle rounded p-3 space-y-2">
-                  <p className="text-xs font-medium text-fg-muted">This will create:</p>
-                  <ul className="text-xs text-fg-muted space-y-1">
-                    <li className="flex items-center gap-2">
-                      <div className="w-1 h-1 rounded-full bg-accent" />
-                      OAuth client ({SCENARIOS[scenario].grantTypes.join(', ')})
+                <div className="rounded-md border border-border-muted bg-bg-subtle p-3.5">
+                  <p className="text-xs font-medium text-fg">This will create:</p>
+                  <ul className="mt-2 space-y-1.5 text-xs text-fg-muted">
+                    <li className="flex items-start gap-2">
+                      <Check className="mt-0.5 h-3 w-3 shrink-0 text-accent-text" aria-hidden="true" />
+                      <span className="min-w-0 break-words">
+                        OAuth client ({SCENARIOS[scenario].grantTypes.join(', ')})
+                      </span>
                     </li>
                     {SCENARIOS[scenario].needsApiKey && (
-                      <li className="flex items-center gap-2">
-                        <div className="w-1 h-1 rounded-full bg-accent" />
-                        API key with full read scopes
+                      <li className="flex items-start gap-2">
+                        <Check className="mt-0.5 h-3 w-3 shrink-0 text-accent-text" aria-hidden="true" />
+                        <span>
+                          API key limited to {QUICKSTART_API_KEY_SCOPES.join(' + ')}, expiring in {QUICKSTART_API_KEY_TTL_DAYS} days
+                        </span>
                       </li>
                     )}
-                    <li className="flex items-center gap-2">
-                      <div className="w-1 h-1 rounded-full bg-accent" />
-                      AI prompt with credentials and integration guide
+                    <li className="flex items-start gap-2">
+                      <Check className="mt-0.5 h-3 w-3 shrink-0 text-accent-text" aria-hidden="true" />
+                      <span>Integration prompt (no secrets) and a local .env block</span>
                     </li>
                   </ul>
                 </div>
 
                 {createMutation.isError && (
-                  <div className="bg-error-muted border border-error rounded p-3 text-sm text-error">
-                    Failed to create resources. {(createMutation.error as Error)?.message}
-                  </div>
+                  <Alert variant="error" title="Failed to create resources.">
+                    {getErrorMessage(createMutation.error, (createMutation.error as Error)?.message || 'Try again.')}
+                  </Alert>
                 )}
 
-                <Button
-                  onClick={() => createMutation.mutate()}
-                  isLoading={createMutation.isPending}
-                  className="w-full"
-                >
-                  <Wand2 className="h-4 w-4 mr-2" />
-                  Generate Client + Prompt
+                <Button type="submit" size="lg" icon={<Wand2 />} isLoading={createMutation.isPending} className="w-full">
+                  Generate client and prompt
                 </Button>
-              </div>
-            </CardContent>
+              </CardContent>
+            </form>
           </Card>
         </div>
       )}
 
       {step === 'result' && credentials && (
         <div className="space-y-6">
-          <button
-            onClick={reset}
-            className="flex items-center gap-1 text-sm text-fg-muted hover:text-fg transition-colors"
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<ArrowLeft />}
+            onClick={() => setConfirmReset(true)}
+            className="-ml-2"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
             Start over
-          </button>
+          </Button>
 
           <Card>
             <CardHeader>
               <CardTitle>Credentials</CardTitle>
-              <p className="text-xs text-fg-muted">
-                Save these now. The client secret and API key won't be shown again.
-              </p>
+              <CardDescription>The client has been created and is ready to use.</CardDescription>
             </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                <div>
-                  <label className="text-xs text-fg-subtle uppercase tracking-wide">Client ID</label>
-                  <code className="block mt-1 text-xs font-mono bg-bg-subtle px-3 py-2 rounded break-all">
-                    {credentials.clientId}
-                  </code>
-                </div>
-                {credentials.clientSecret && (
-                  <div>
-                    <label className="text-xs text-fg-subtle uppercase tracking-wide">Client Secret</label>
-                    <code className="block mt-1 text-xs font-mono bg-bg-subtle px-3 py-2 rounded break-all">
-                      {credentials.clientSecret}
-                    </code>
-                  </div>
-                )}
-                {credentials.apiKey && (
-                  <div>
-                    <label className="text-xs text-fg-subtle uppercase tracking-wide">API Key</label>
-                    <code className="block mt-1 text-xs font-mono bg-bg-subtle px-3 py-2 rounded break-all">
-                      {credentials.apiKey}
-                    </code>
-                  </div>
-                )}
-              </div>
+            <CardContent className="space-y-4">
+              <CopyField label="Client ID" value={credentials.clientId} copyLabel="client ID" />
+              {(credentials.clientSecret || credentials.apiKey) && (
+                <SecretPanel
+                  title="Shown once"
+                  message="Save these now. The client secret and API key won't be shown again."
+                >
+                  {credentials.clientSecret && (
+                    <CopyField label="Client secret" value={credentials.clientSecret} copyLabel="client secret" />
+                  )}
+                  {credentials.apiKey && (
+                    <CopyField label="API key" value={credentials.apiKey} copyLabel="API key" />
+                  )}
+                </SecretPanel>
+              )}
             </CardContent>
           </Card>
 
           <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle>.env</CardTitle>
-                  <p className="text-xs text-fg-muted mt-0.5">Paste into your project's environment</p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => copyToClipboard(envBlock, 'env')}
-                >
-                  {copiedEnv ? <Check className="h-3.5 w-3.5 mr-1.5" /> : <Copy className="h-3.5 w-3.5 mr-1.5" />}
-                  {copiedEnv ? 'Copied' : 'Copy'}
-                </Button>
+            <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <CardTitle>
+                  <code className="font-mono text-sm">.env</code>
+                </CardTitle>
+                <CardDescription>For your project's local environment file.</CardDescription>
               </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={copiedEnv ? <Check className="text-success" /> : <Copy />}
+                onClick={() => copyToClipboard(envBlock, 'env')}
+              >
+                <span aria-live="polite">{copiedEnv ? 'Copied' : 'Copy'}</span>
+              </Button>
             </CardHeader>
-            <CardContent>
-              <pre className="text-xs font-mono bg-bg-subtle p-3 rounded overflow-x-auto whitespace-pre">
+            <CardContent className="space-y-3">
+              <Alert variant="warning" title="Contains live secrets.">
+                Paste into your project's local environment file only, never into
+                an AI assistant, chat, ticket, or commit.
+              </Alert>
+              <pre className="code-well scrollbar-thin overflow-x-auto whitespace-pre p-3.5" tabIndex={0} aria-label=".env contents">
                 {envBlock}
               </pre>
             </CardContent>
           </Card>
 
           <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle>AI Prompt</CardTitle>
-                  <p className="text-xs text-fg-muted mt-0.5">
-                    Paste this into Claude, ChatGPT, Cursor, or any AI assistant
-                  </p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => copyToClipboard(generatedPrompt, 'prompt')}
-                >
-                  {copiedPrompt ? <Check className="h-3.5 w-3.5 mr-1.5" /> : <Copy className="h-3.5 w-3.5 mr-1.5" />}
-                  {copiedPrompt ? 'Copied' : 'Copy prompt'}
-                </Button>
+            <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <CardTitle>AI prompt</CardTitle>
+                <CardDescription>
+                  Safe to share with an AI assistant: it references secrets by environment variable name
+                  and contains none of the values above.
+                </CardDescription>
               </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={copiedPrompt ? <Check className="text-success" /> : <Copy />}
+                onClick={() => copyToClipboard(generatedPrompt, 'prompt')}
+              >
+                <span aria-live="polite">{copiedPrompt ? 'Copied' : 'Copy prompt'}</span>
+              </Button>
             </CardHeader>
             <CardContent>
-              <pre className="text-xs font-mono bg-bg-subtle p-4 rounded overflow-auto max-h-96 whitespace-pre-wrap break-words leading-relaxed">
+              <pre
+                className="code-well scrollbar-thin max-h-96 overflow-auto whitespace-pre-wrap break-words p-4"
+                tabIndex={0}
+                aria-label="Integration prompt"
+              >
                 {generatedPrompt}
               </pre>
             </CardContent>
           </Card>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => {
+          setConfirmReset(false);
+          reset();
+        }}
+        title="Start over?"
+        description="The client secret and API key on this page will not be shown again. Make sure you have stored them. The client you created is kept."
+        confirmLabel="Start over"
+      />
     </div>
   );
 }
