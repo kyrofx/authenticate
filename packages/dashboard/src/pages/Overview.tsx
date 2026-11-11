@@ -1,31 +1,33 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { CircleCheck, CircleX } from 'lucide-react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from 'recharts';
-import { Users, CircleCheck, CircleX, UserCheck, Activity } from 'lucide-react';
-import {
-  StatCard,
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
+  Stats,
+  Stat,
+  Panel,
+  PanelHead,
+  PanelTitle,
+  PanelBody,
   PageHeader,
+  ChartFrame,
+  ChartLegend,
   Skeleton,
   EmptyState,
   ErrorState,
+  Status,
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+  TableSkeleton,
+  TableMessage,
 } from '@/components/ui';
 import { api } from '@/lib/api';
-import { formatDateTime } from '@/lib/utils';
-import { chartTooltipProps, chartAxisTick, usePrefersReducedMotion } from '@/lib/chart';
+import { formatDateTime, formatNumber } from '@/lib/utils';
+import { chartTooltipProps, chartAxisTick, seriesFirst, seriesSecond } from '@/lib/chart';
 
 export function OverviewPage() {
   const now = Math.floor(Date.now() / 1000);
@@ -63,179 +65,140 @@ export function OverviewPage() {
   })) || [];
 
   const statsLoading = overviewQuery.isLoading;
-  const animate = !usePrefersReducedMotion();
+  const total = overview?.totalLogins || 0;
+  const rate = (part: number) => (total > 0 ? `${((part / total) * 100).toFixed(1)}% of sign-ins` : 'No sign-ins');
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Overview" description="Sign-in activity across all applications in the last 30 days." />
+      <PageHeader title="Overview" />
 
       {overviewQuery.isError ? (
-        <Card>
+        <Panel>
           <ErrorState
-            title="Sign-in totals did not load"
+            message="Sign-in totals could not be loaded. The server did not respond."
             onRetry={() => overviewQuery.refetch()}
             isRetrying={overviewQuery.isFetching}
-            className="py-8"
           />
-        </Card>
+        </Panel>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <StatCard
-            title="Sign-ins"
-            value={overview?.totalLogins || 0}
-            icon={<Users />}
+        <Stats aria-busy={statsLoading || undefined}>
+          <Stat
+            label="Sign-ins"
+            value={formatNumber(total)}
+            context="Last 30 d"
             isLoading={statsLoading}
           />
-          <StatCard
-            title="Successful"
-            value={overview?.successfulLogins || 0}
-            icon={<CircleCheck />}
+          <Stat
+            label="Successful"
+            value={formatNumber(overview?.successfulLogins || 0)}
+            context={rate(overview?.successfulLogins || 0)}
             isLoading={statsLoading}
           />
-          <StatCard
-            title="Failed"
-            value={overview?.failedLogins || 0}
-            icon={<CircleX />}
+          <Stat
+            label="Failed"
+            value={formatNumber(overview?.failedLogins || 0)}
+            context={rate(overview?.failedLogins || 0)}
             isLoading={statsLoading}
           />
-          <StatCard
-            title="Unique users"
-            value={overview?.uniqueUsers || 0}
-            icon={<UserCheck />}
+          <Stat
+            label="Unique users"
+            value={formatNumber(overview?.uniqueUsers || 0)}
+            context="Last 30 d"
             isLoading={statsLoading}
           />
-        </div>
+        </Stats>
       )}
 
-      <Card>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle>Sign-ins per day</CardTitle>
-            <CardDescription>Successful and failed attempts.</CardDescription>
-          </div>
-          <Link
-            to="/dashboard/analytics"
-            className="text-xs font-medium text-fg-muted underline underline-offset-4 decoration-border-strong hover:text-fg hover:decoration-fg"
-          >
-            Open analytics
-          </Link>
-        </CardHeader>
-        <CardContent>
+      <Panel aria-busy={loginsQuery.isLoading || undefined}>
+        <PanelHead>
+          <PanelTitle>Sign-ins per day</PanelTitle>
+          <ChartLegend first="Successful" second="Failed" />
+        </PanelHead>
+        <PanelBody>
           {loginsQuery.isLoading ? (
-            <Skeleton className="h-64 w-full sm:h-72" />
+            <Skeleton className="h-[240px]" />
           ) : loginsQuery.isError ? (
             <ErrorState
-              title="The chart did not load"
+              message="Sign-ins per day could not be loaded. The server did not respond."
               onRetry={() => loginsQuery.refetch()}
               isRetrying={loginsQuery.isFetching}
             />
           ) : chartData.length === 0 ? (
-            <EmptyState
-              icon={<Activity />}
-              title="No sign-ins yet"
-              description="Activity appears here once someone signs in through one of your clients."
-            />
+            <EmptyState message="No sign-ins in the last 30 days." />
           ) : (
-            <div className="h-64 sm:h-72">
+            <ChartFrame>
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+                <LineChart
+                  data={chartData}
+                  margin={{ top: 8, right: 24, bottom: 0, left: -16 }}
+                  accessibilityLayer
+                  title="Successful and failed sign-ins per day, last 30 days"
+                >
                   <CartesianGrid vertical={false} />
-                  <XAxis dataKey="date" tick={chartAxisTick} tickLine={false} minTickGap={24} />
+                  <XAxis dataKey="date" tick={chartAxisTick} tickLine={false} minTickGap={32} />
                   <YAxis tick={chartAxisTick} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip {...chartTooltipProps} />
-                  <Legend iconType="plainline" />
-                  <Line
-                    type="monotone"
-                    dataKey="successful"
-                    stroke="var(--success)"
-                    strokeWidth={2}
-                    dot={false}
-                    isAnimationActive={animate}
-                    name="Successful"
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="failed"
-                    stroke="var(--error)"
-                    strokeWidth={2}
-                    strokeDasharray="5 4"
-                    dot={false}
-                    isAnimationActive={animate}
-                    name="Failed"
-                  />
+                  <Line type="monotone" dataKey="successful" name="Successful" {...seriesFirst} />
+                  <Line type="monotone" dataKey="failed" name="Failed" {...seriesSecond} />
                 </LineChart>
               </ResponsiveContainer>
-            </div>
+            </ChartFrame>
           )}
-        </CardContent>
-      </Card>
+        </PanelBody>
+      </Panel>
 
-      <Card>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle>Recent sign-ins</CardTitle>
-            <CardDescription>The ten most recent attempts.</CardDescription>
-          </div>
-          <Link
-            to="/dashboard/audit-logs"
-            className="text-xs font-medium text-fg-muted underline underline-offset-4 decoration-border-strong hover:text-fg hover:decoration-fg"
-          >
-            Open audit logs
+      <Panel aria-busy={recentQuery.isLoading || undefined}>
+        <PanelHead>
+          <PanelTitle>Recent sign-ins</PanelTitle>
+          <Link to="/dashboard/audit-logs" className="type-link text-small">
+            View audit logs
           </Link>
-        </CardHeader>
-        <CardContent className="pt-2 sm:pt-2">
-          {recentQuery.isLoading ? (
-            <ul className="divide-y divide-border-muted" aria-hidden="true">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <li key={i} className="flex items-center gap-3 py-3">
-                  <Skeleton className="h-4 w-4 rounded-full" />
-                  <div className="flex-1 space-y-1.5">
-                    <Skeleton className="h-3.5 w-40" />
-                    <Skeleton className="h-3 w-56 max-w-full" />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : recentQuery.isError ? (
-            <ErrorState
-              title="Recent sign-ins did not load"
-              onRetry={() => recentQuery.refetch()}
-              isRetrying={recentQuery.isFetching}
-            />
-          ) : !recentLogins || recentLogins.length === 0 ? (
-            <EmptyState
-              icon={<Activity />}
-              title="No sign-ins yet"
-              description="Attempts are listed here as they happen."
-            />
-          ) : (
-            <ul className="divide-y divide-border-muted">
-              {recentLogins.map((login) => (
-                <li key={login.id} className="flex items-start gap-3 py-3">
-                  {login.success ? (
-                    <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-                  ) : (
-                    <CircleX className="mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden="true" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm text-fg">
-                      {login.success ? 'Successful login' : `Failed: ${login.failure_reason || 'unknown'}`}
-                    </p>
-                    <p className="mt-0.5 break-words text-xs text-fg-muted">
-                      <span className="font-mono">{login.ip_address}</span>
-                      <span className="text-fg-subtle"> from </span>
-                      {login.browser} on {login.os}
-                    </p>
-                  </div>
-                  <time className="tabular shrink-0 pt-0.5 text-xs text-fg-subtle">
-                    {formatDateTime(login.created_at)}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+        </PanelHead>
+        <Table className="min-w-[640px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Result</TableHead>
+              <TableHead>IP address</TableHead>
+              <TableHead>Browser</TableHead>
+              <TableHead>Time</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {recentQuery.isLoading ? (
+              <TableSkeleton columns={4} />
+            ) : recentQuery.isError ? (
+              <TableMessage columns={4}>
+                <ErrorState
+                  message="Recent sign-ins could not be loaded. The server did not respond."
+                  onRetry={() => recentQuery.refetch()}
+                  isRetrying={recentQuery.isFetching}
+                />
+              </TableMessage>
+            ) : !recentLogins || recentLogins.length === 0 ? (
+              <TableMessage columns={4}>
+                <EmptyState message="No sign-ins yet." />
+              </TableMessage>
+            ) : (
+              recentLogins.map((login) => (
+                <TableRow key={login.id}>
+                  <TableCell>
+                    {login.success ? (
+                      <Status tone="success" icon={<CircleCheck />}>Successful login</Status>
+                    ) : (
+                      <Status tone="danger" icon={<CircleX />}>Failed: {login.failure_reason || 'unknown'}</Status>
+                    )}
+                  </TableCell>
+                  <TableCell className="type-data">{login.ip_address}</TableCell>
+                  <TableCell className="text-text-muted">
+                    {login.browser} on {login.os}
+                  </TableCell>
+                  <TableCell className="type-data text-text-muted">{formatDateTime(login.created_at)}</TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </Panel>
     </div>
   );
 }

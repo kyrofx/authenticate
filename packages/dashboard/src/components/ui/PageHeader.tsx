@@ -2,37 +2,24 @@ import { type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 export interface PageHeaderProps {
+  /** The name of the page. One h1 per screen. */
   title: ReactNode;
-  description?: ReactNode;
-  /** Primary action(s), right-aligned on wide screens and stacked under the title on phones. */
+  /** Toolbar on the right. At most one primary button in the whole view. */
   actions?: ReactNode;
   className?: string;
 }
 
-/** The one page header pattern: serif title, one line of context, primary action. */
-export function PageHeader({ title, description, actions, className }: PageHeaderProps) {
+/** kn-pagehead: one h1 with a 2px rule in text beneath it. No tagline. */
+export function PageHeader({ title, actions, className }: PageHeaderProps) {
   return (
-    <header className={cn('flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between', className)}>
-      <div className="min-w-0">
-        <h1 className="text-3xl leading-none text-fg sm:text-4xl">{title}</h1>
-        {description && <p className="mt-2 max-w-prose text-sm text-fg-muted">{description}</p>}
-      </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
-    </header>
-  );
-}
-
-/** Icon tile used at the start of settings-style card headers. */
-export function IconTile({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div
+    <header
       className={cn(
-        'flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-muted bg-bg-subtle text-fg-muted [&>svg]:h-[18px] [&>svg]:w-[18px]',
+        'flex items-end justify-between gap-4 border-b-2 border-text pb-4 max-sm:flex-col max-sm:items-stretch',
         className
       )}
-      aria-hidden="true"
     >
-      {children}
-    </div>
+      <h1 className="text-h1 max-sm:text-h1-sm">{title}</h1>
+      {actions && <div className="flex items-center gap-2 max-sm:flex-wrap">{actions}</div>}
+    </header>
   );
 }

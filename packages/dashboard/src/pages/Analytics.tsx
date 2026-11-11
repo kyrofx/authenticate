@@ -1,39 +1,28 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import {
-  LineChart,
-  Line,
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from 'recharts';
-import { BarChart3 } from 'lucide-react';
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
+  Panel,
+  PanelHead,
+  PanelTitle,
+  PanelBody,
+  ChartFrame,
+  ChartLegend,
+  RankedBars,
   EmptyState,
   ErrorState,
   PageHeader,
-  SegmentedControl,
+  Select,
   Skeleton,
+  type RankedItem,
 } from '@/components/ui';
 import { api } from '@/lib/api';
-import { CHART_SERIES, chartAxisTick, chartTooltipProps, usePrefersReducedMotion } from '@/lib/chart';
+import { chartAxisTick, chartTooltipProps, seriesFirst, seriesSecond } from '@/lib/chart';
+
+const RANGE_LABELS = { '7d': 'Last 7 days', '30d': 'Last 30 days', '90d': 'Last 90 days' } as const;
 
 export function AnalyticsPage() {
   const [range, setRange] = useState<'7d' | '30d' | '90d'>('30d');
-  const animate = !usePrefersReducedMotion();
 
   const now = Math.floor(Date.now() / 1000);
   const ranges = {
@@ -97,179 +86,136 @@ export function AnalyticsPage() {
     value: item.count,
   })) || [];
 
+  const rangeLabel = RANGE_LABELS[range].toLowerCase();
+
+  const countryItems: RankedItem[] = (byCountry || []).map((item) => ({ label: item.country, value: item.count }));
+  const deviceItems: RankedItem[] = deviceData
+    .map((item) => ({ label: item.name, value: item.value }))
+    .sort((x, y) => y.value - x.value);
+  const browserItems: RankedItem[] = (byBrowser || []).map((item) => ({ label: item.browser, value: item.count }));
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Analytics"
-        description="Login activity and user insights"
         actions={
-          <SegmentedControl
+          <Select
             label="Time range"
+            hideLabel
             value={range}
-            onChange={setRange}
-            options={[
-              { id: '7d', label: '7 days' },
-              { id: '30d', label: '30 days' },
-              { id: '90d', label: '90 days' },
-            ]}
-          />
+            onChange={(e) => setRange(e.target.value as typeof range)}
+            wrapperClassName="w-[160px] max-sm:w-full"
+          >
+            {(Object.keys(RANGE_LABELS) as Array<keyof typeof RANGE_LABELS>).map((id) => (
+              <option key={id} value={id}>
+                {RANGE_LABELS[id]}
+              </option>
+            ))}
+          </Select>
         }
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Login activity over time</CardTitle>
-          <CardDescription>{range === '7d' ? 'Per hour' : 'Per day'}, successful and failed.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ChartFrame query={loginsQuery} isEmpty={chartData.length === 0} height="h-64 sm:h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="date" tick={chartAxisTick} tickLine={false} interval="preserveStartEnd" minTickGap={24} />
-                <YAxis tick={chartAxisTick} tickLine={false} axisLine={false} allowDecimals={false} />
-                <Tooltip {...chartTooltipProps} />
-                <Legend iconType="plainline" />
-                <Line
-                  type="monotone"
-                  dataKey="successful"
-                  stroke="var(--success)"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={animate}
-                  name="Successful"
-                />
-                <Line
-                  type="monotone"
-                  dataKey="failed"
-                  stroke="var(--error)"
-                  strokeWidth={2}
-                  strokeDasharray="5 4"
-                  dot={false}
-                  isAnimationActive={animate}
-                  name="Failed"
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </ChartFrame>
-        </CardContent>
-      </Card>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Logins by country</CardTitle>
-            <CardDescription>Top 10.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartFrame query={countryQuery} isEmpty={!byCountry || byCountry.length === 0} height="h-72">
+      <Panel aria-busy={loginsQuery.isLoading || undefined}>
+        <PanelHead>
+          <PanelTitle>{range === '7d' ? 'Sign-ins per hour' : 'Sign-ins per day'}</PanelTitle>
+          <ChartLegend first="Successful" second="Failed" />
+        </PanelHead>
+        <PanelBody>
+          <DataRegion query={loginsQuery} isEmpty={chartData.length === 0} what="Sign-ins over time" range={rangeLabel}>
+            <ChartFrame>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={byCountry} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }}>
-                  <CartesianGrid horizontal={false} />
-                  <XAxis type="number" tick={chartAxisTick} tickLine={false} allowDecimals={false} />
-                  <YAxis
-                    type="category"
-                    dataKey="country"
-                    tick={chartAxisTick}
-                    tickLine={false}
-                    axisLine={false}
-                    width={96}
-                  />
-                  <Tooltip {...chartTooltipProps} />
-                  <Bar dataKey="count" name="Logins" fill="var(--chart-1)" radius={[0, 3, 3, 0]} maxBarSize={22} isAnimationActive={animate} />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartFrame>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Logins by device</CardTitle>
-            <CardDescription>Share of each device type.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartFrame query={deviceQuery} isEmpty={deviceData.length === 0} height="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={deviceData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={60}
-                    outerRadius={96}
-                    paddingAngle={2}
-                    dataKey="value"
-                    stroke="var(--bg-surface)"
-                    strokeWidth={2}
-                    isAnimationActive={animate}
-                  >
-                    {deviceData.map((_, index) => (
-                      <Cell key={`cell-${index}`} fill={CHART_SERIES[index % CHART_SERIES.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip {...chartTooltipProps} />
-                  <Legend iconType="circle" iconSize={8} />
-                </PieChart>
-              </ResponsiveContainer>
-            </ChartFrame>
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Top browsers</CardTitle>
-            <CardDescription>Top 5.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartFrame query={browserQuery} isEmpty={!byBrowser || byBrowser.length === 0} height="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={byBrowser} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+                <LineChart
+                  data={chartData}
+                  margin={{ top: 8, right: 24, bottom: 0, left: -16 }}
+                  accessibilityLayer
+                  title={`Successful and failed sign-ins, ${rangeLabel}`}
+                >
                   <CartesianGrid vertical={false} />
-                  <XAxis dataKey="browser" tick={chartAxisTick} tickLine={false} />
+                  <XAxis dataKey="date" tick={chartAxisTick} tickLine={false} interval="preserveStartEnd" minTickGap={32} />
                   <YAxis tick={chartAxisTick} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip {...chartTooltipProps} />
-                  <Bar dataKey="count" name="Logins" fill="var(--chart-1)" radius={[3, 3, 0, 0]} maxBarSize={56} isAnimationActive={animate} />
-                </BarChart>
+                  <Line type="monotone" dataKey="successful" name="Successful" {...seriesFirst} />
+                  <Line type="monotone" dataKey="failed" name="Failed" {...seriesSecond} />
+                </LineChart>
               </ResponsiveContainer>
             </ChartFrame>
-          </CardContent>
-        </Card>
+          </DataRegion>
+        </PanelBody>
+      </Panel>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Panel aria-busy={countryQuery.isLoading || undefined}>
+          <PanelHead>
+            <PanelTitle>Sign-ins by country</PanelTitle>
+            <span className="type-label">Top 10</span>
+          </PanelHead>
+          <PanelBody>
+            <DataRegion query={countryQuery} isEmpty={countryItems.length === 0} what="Sign-ins by country" range={rangeLabel}>
+              <RankedBars items={countryItems} unit="sign-ins" />
+            </DataRegion>
+          </PanelBody>
+        </Panel>
+
+        <Panel aria-busy={deviceQuery.isLoading || undefined}>
+          <PanelHead>
+            <PanelTitle>Sign-ins by device</PanelTitle>
+          </PanelHead>
+          <PanelBody>
+            <DataRegion query={deviceQuery} isEmpty={deviceItems.length === 0} what="Sign-ins by device" range={rangeLabel}>
+              <RankedBars items={deviceItems} unit="sign-ins" />
+            </DataRegion>
+          </PanelBody>
+        </Panel>
+
+        <Panel className="lg:col-span-2" aria-busy={browserQuery.isLoading || undefined}>
+          <PanelHead>
+            <PanelTitle>Sign-ins by browser</PanelTitle>
+            <span className="type-label">Top 5</span>
+          </PanelHead>
+          <PanelBody>
+            <DataRegion query={browserQuery} isEmpty={browserItems.length === 0} what="Sign-ins by browser" range={rangeLabel}>
+              <RankedBars items={browserItems} unit="sign-ins" />
+            </DataRegion>
+          </PanelBody>
+        </Panel>
       </div>
     </div>
   );
 }
 
-/** Loading, error and empty handling shared by every chart on this page. */
-function ChartFrame({
+/** Loading, failed and empty handling shared by every region on this page. */
+function DataRegion({
   query,
   isEmpty,
-  height,
+  what,
+  range,
   children,
 }: {
   query: { isLoading: boolean; isError: boolean; isFetching: boolean; refetch: () => unknown };
   isEmpty: boolean;
-  height: string;
+  what: string;
+  range: string;
   children: React.ReactNode;
 }) {
-  if (query.isLoading) return <Skeleton className={`w-full ${height}`} />;
+  if (query.isLoading) {
+    return (
+      <div className="grid gap-4">
+        <Skeleton className="w-3/4" />
+        <Skeleton className="w-1/2" />
+        <Skeleton className="w-3/4" />
+        <Skeleton className="w-1/4" />
+      </div>
+    );
+  }
   if (query.isError) {
     return (
-      <div className={`flex items-center justify-center ${height}`}>
-        <ErrorState title="This chart did not load" onRetry={() => query.refetch()} isRetrying={query.isFetching} />
-      </div>
+      <ErrorState
+        message={`${what} could not be loaded. The server did not respond.`}
+        onRetry={() => query.refetch()}
+        isRetrying={query.isFetching}
+      />
     );
   }
-  if (isEmpty) {
-    return (
-      <div className={`flex items-center justify-center ${height}`}>
-        <EmptyState
-          icon={<BarChart3 />}
-          title="No logins in this range"
-          description="Pick a longer range, or check back after people sign in."
-        />
-      </div>
-    );
-  }
-  return <div className={height}>{children}</div>;
+  if (isEmpty) return <EmptyState message={`No sign-ins in the ${range}.`} />;
+  return <>{children}</>;
 }

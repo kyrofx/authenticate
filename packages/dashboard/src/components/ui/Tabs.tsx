@@ -17,6 +17,7 @@ export interface TabsProps<T extends string> {
   idBase?: string;
 }
 
+/** kn-tabs: 36px tabs on a hairline; the active one takes the 2px accent rule. */
 export function Tabs<T extends string>({ tabs, value, onChange, label, className, idBase }: TabsProps<T>) {
   const autoId = useId();
   const base = idBase || autoId;
@@ -42,7 +43,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label, className
       role="tablist"
       aria-label={label}
       onKeyDown={handleKeyDown}
-      className={cn('scrollbar-thin flex gap-1 overflow-x-auto border-b border-border-muted', className)}
+      className={cn('flex gap-6 overflow-x-auto border-b', className)}
     >
       {tabs.map((tab) => {
         const selected = tab.id === value;
@@ -60,10 +61,8 @@ export function Tabs<T extends string>({ tabs, value, onChange, label, className
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cn(
-              '-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors duration-normal',
-              selected
-                ? 'border-accent font-medium text-fg'
-                : 'border-transparent text-fg-muted hover:border-border-strong hover:text-fg'
+              '-mb-px inline-flex h-row shrink-0 items-center whitespace-nowrap border-b-2',
+              selected ? 'border-accent font-medium text-text' : 'border-transparent text-text-muted hover:text-text'
             )}
           >
             {tab.label}
@@ -88,47 +87,6 @@ export function TabPanel({
   return (
     <div role="tabpanel" id={`${idBase}-panel-${id}`} aria-labelledby={`${idBase}-tab-${id}`} className={className}>
       {children}
-    </div>
-  );
-}
-
-/** Segmented control for small mutually exclusive choices (ranges, modes). */
-export function SegmentedControl<T extends string>({
-  options,
-  value,
-  onChange,
-  label,
-  className,
-}: {
-  options: ReadonlyArray<{ id: T; label: ReactNode }>;
-  value: T;
-  onChange: (id: T) => void;
-  label: string;
-  className?: string;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className={cn('inline-flex rounded-md border border-border bg-bg-surface p-0.5', className)}
-    >
-      {options.map((option) => {
-        const selected = option.id === value;
-        return (
-          <button
-            key={option.id}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onChange(option.id)}
-            className={cn(
-              'h-7 rounded-sm px-3 text-xs font-medium transition-colors duration-normal',
-              selected ? 'bg-bg-subtle text-fg shadow-sm' : 'text-fg-muted hover:text-fg'
-            )}
-          >
-            {option.label}
-          </button>
-        );
-      })}
     </div>
   );
 }

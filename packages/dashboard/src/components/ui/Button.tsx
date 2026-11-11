@@ -1,59 +1,87 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'destructive-solid';
+/*
+ * KyroNET buttons (kn-btn):
+ *   default       outlined, the tertiary action
+ *   primary       accent fill: the single primary action of a view, never two
+ *   solid         text fill with a bg label: the secondary emphasis, and the
+ *                 main action inside dialogs so the page keeps the only orange
+ *   quiet         no edge until hover: toolbars and row actions
+ *   danger        rose label on the outlined button: anything destructive
+ *   danger-solid  only the confirm button of an irreversible confirm dialog
+ */
+export type ButtonVariant = 'default' | 'primary' | 'solid' | 'quiet' | 'danger' | 'danger-solid';
 type Size = 'sm' | 'md' | 'lg';
 
 const base =
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium rounded-md select-none ' +
-  'transition-colors duration-normal ' +
-  'disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'press inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md border ' +
+  'font-medium transition-[background-color,transform] duration-80 ' +
+  'disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-text-subtle';
 
-const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-accent-fg hover:bg-accent-hover active:bg-accent-active',
-  secondary:
-    'bg-bg-surface text-fg border border-border hover:bg-bg-subtle hover:border-border-strong active:bg-bg-elevated',
-  ghost: 'bg-transparent text-fg-muted hover:bg-bg-subtle hover:text-fg',
-  destructive:
-    'bg-transparent text-error border border-error-border hover:bg-error-muted',
-  'destructive-solid':
-    'bg-error-solid text-error-solid-fg hover:bg-error-solid-hover',
+const variants: Record<ButtonVariant, string> = {
+  default: 'border-border-strong bg-transparent text-text enabled:hover:bg-bg-hover enabled:active:bg-bg-selected',
+  primary:
+    'border-accent bg-accent text-on-accent enabled:hover:border-accent-hover enabled:hover:bg-accent-hover enabled:active:border-accent enabled:active:bg-accent',
+  solid: 'border-text bg-text text-bg enabled:hover:border-text-muted enabled:hover:bg-text-muted',
+  quiet: 'border-transparent bg-transparent text-text enabled:hover:bg-bg-hover enabled:active:bg-bg-selected',
+  danger: 'border-border-strong bg-transparent text-danger enabled:hover:bg-bg-hover enabled:active:bg-bg-selected',
+  'danger-solid':
+    'border-danger bg-danger text-on-danger enabled:hover:border-danger-hover enabled:hover:bg-danger-hover',
 };
 
+// md is 32px, and 40px below 640px where it is a touch target.
 const sizes: Record<Size, string> = {
-  sm: 'h-8 px-3 text-xs',
-  md: 'h-9 px-3.5 text-sm',
-  lg: 'h-11 px-5 text-sm',
+  sm: 'h-control-sm px-2 text-small',
+  md: 'h-control-lg px-3 text-body sm:h-control-md',
+  lg: 'h-control-lg px-4 text-body',
 };
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: Variant;
-  size?: Size;
-  isLoading?: boolean;
-  /** Icon rendered before the label; replaced by a spinner while loading. */
-  icon?: ReactNode;
-}
+/**
+ * A button that is working is disabled, aria-busy, and its label changes to
+ * the present participle. There is no spinner, so the label is required
+ * whenever isLoading is passed.
+ */
+type LoadingProps =
+  | { isLoading?: undefined; loadingLabel?: undefined }
+  | { isLoading: boolean; loadingLabel: string };
+
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
+  LoadingProps & {
+    variant?: ButtonVariant;
+    size?: Size;
+    /** Leading icon. Prefer a text label alone; reserve this for Retry and Copy. */
+    icon?: ReactNode;
+    block?: boolean;
+  };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   (
-    { className, variant = 'primary', size = 'md', isLoading, disabled, icon, children, type = 'button', ...props },
+    {
+      className,
+      variant = 'default',
+      size = 'md',
+      isLoading,
+      loadingLabel,
+      disabled,
+      icon,
+      block,
+      children,
+      type = 'button',
+      ...props
+    },
     ref
   ) => (
     <button
       ref={ref}
       type={type}
-      className={cn(base, variants[variant], sizes[size], className)}
+      className={cn(base, variants[variant], sizes[size], block && 'w-full', className)}
       disabled={disabled || isLoading}
       aria-busy={isLoading || undefined}
       {...props}
     >
-      {isLoading ? (
-        <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-      ) : (
-        icon && <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">{icon}</span>
-      )}
-      {children}
+      {icon && !isLoading && <span aria-hidden="true">{icon}</span>}
+      {isLoading ? loadingLabel : children}
     </button>
   )
 );
@@ -61,16 +89,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 Button.displayName = 'Button';
 
 export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
-  /** Accessible name; also shown as the native tooltip. */
+  /** Accessible name; also the tooltip. */
   label: string;
   icon: ReactNode;
+  /** sm (24px) inside table rows and toolbars; md (32px, 40px below 640px for touch) elsewhere. */
   size?: 'sm' | 'md';
-  tone?: 'default' | 'danger';
   isLoading?: boolean;
 }
 
+/**
+ * Icon-only quiet button (kn-btn-icon kn-btn-quiet). It has no danger tone: a
+ * status colour always sits beside a word, and an icon alone has none.
+ */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ label, icon, size = 'md', tone = 'default', isLoading, disabled, className, type = 'button', ...props }, ref) => (
+  ({ label, icon, size = 'md', isLoading, disabled, className, type = 'button', ...props }, ref) => (
     <button
       ref={ref}
       type={type}
@@ -79,16 +111,15 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
       disabled={disabled || isLoading}
       aria-busy={isLoading || undefined}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors duration-normal',
-        'hover:bg-bg-subtle disabled:opacity-50 disabled:cursor-not-allowed',
-        tone === 'danger' ? 'hover:text-error' : 'hover:text-fg',
-        size === 'sm' ? 'h-7 w-7' : 'h-9 w-9',
-        '[&>svg]:h-4 [&>svg]:w-4',
+        'press inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-transparent',
+        'transition-[background-color,transform] duration-80 enabled:hover:bg-bg-hover enabled:active:bg-bg-selected',
+        'text-text-muted enabled:hover:text-text disabled:cursor-not-allowed disabled:text-text-subtle',
+        size === 'sm' ? 'h-control-sm w-control-sm' : 'h-control-lg w-control-lg sm:h-control-md sm:w-control-md',
         className
       )}
       {...props}
     >
-      {isLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : icon}
+      {icon}
     </button>
   )
 );

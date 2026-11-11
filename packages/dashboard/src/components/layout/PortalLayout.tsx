@@ -22,7 +22,6 @@ export function PortalLayout() {
       area="Account"
       groups={groups}
       footerItems={user?.isAdmin ? adminItems : undefined}
-      contentWidth="max-w-3xl"
     />
   );
 }

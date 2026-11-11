@@ -1,22 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Globe, ShieldCheck, ExternalLink } from 'lucide-react';
 import {
-  Badge,
   Button,
   Input,
   PasswordInput,
   Textarea,
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
   ErrorState,
-  IconTile,
   PageHeader,
+  Section,
   Skeleton,
+  Status,
   toast,
 } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -64,10 +57,10 @@ export function SettingsPage() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-cors-settings'] });
-      toast.success('CORS origins saved');
+      toast.success('CORS origins saved.');
     },
     onError: (err) =>
-      toast.error('Could not save CORS origins', { description: getErrorMessage(err, 'Check the list and try again.') }),
+      toast.error('CORS origins were not saved.', { description: getErrorMessage(err, 'Check the list and try again.') }),
   });
 
   const updateTurnstileMutation = useMutation({
@@ -75,47 +68,41 @@ export function SettingsPage() {
       api.admin.settings.updateTurnstile(turnstileSiteKey.trim(), turnstileSecretKey.trim()),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-turnstile-settings'] });
-      toast.success('Turnstile settings saved');
+      toast.success('Turnstile settings saved.');
     },
     onError: (err) =>
-      toast.error('Could not save Turnstile settings', { description: getErrorMessage(err, 'Check both keys and try again.') }),
+      toast.error('Turnstile settings were not saved.', {
+        description: getErrorMessage(err, 'Check both keys and try again.'),
+      }),
   });
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Server-wide configuration. Changes apply to every client." />
+      <PageHeader title="Settings" />
 
-      <Card>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateCorsMutation.mutate();
-          }}
-        >
-          <CardHeader className="flex items-start gap-3">
-            <IconTile>
-              <Globe />
-            </IconTile>
-            <div>
-              <CardTitle>CORS origins</CardTitle>
-              <CardDescription>Allowed origins for cross-origin browser requests.</CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
+      <div>
+        <Section title="CORS origins" description="Allowed origins for cross-origin browser requests.">
+          <form
+            aria-busy={corsQuery.isLoading || undefined}
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateCorsMutation.mutate();
+            }}
+            className="grid gap-4"
+          >
             {corsQuery.isLoading ? (
-              <Skeleton className="h-32 w-full" />
+              <Skeleton className="h-24" />
             ) : corsQuery.isError ? (
               <ErrorState
-                title="CORS origins did not load"
+                message="CORS origins could not be loaded. The server did not respond."
                 onRetry={() => corsQuery.refetch()}
                 isRetrying={corsQuery.isFetching}
-                className="py-6"
               />
             ) : (
               <Textarea
                 label="Allowed origins"
                 rows={6}
-                className="font-mono text-xs"
+                mono
                 spellCheck={false}
                 autoCapitalize="none"
                 value={corsOriginsText}
@@ -123,66 +110,62 @@ export function SettingsPage() {
                 placeholder={'https://app.kyro.dog\n*.kyro.dog\n*.kyro.boo'}
                 hint={
                   <>
-                    One origin per line. Wildcards like <code className="code-inline">*.kyro.dog</code> and{' '}
-                    <code className="code-inline">*.kyro.boo</code> are supported.
+                    One origin per line. Wildcards like <code className="chip">*.kyro.dog</code> and{' '}
+                    <code className="chip">*.kyro.boo</code> are supported.
                   </>
                 }
               />
             )}
-          </CardContent>
-          <CardFooter className="justify-end">
-            <Button type="submit" isLoading={updateCorsMutation.isPending} disabled={!corsQuery.isSuccess}>
-              Save CORS origins
-            </Button>
-          </CardFooter>
-        </form>
-      </Card>
-
-      <Card>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateTurnstileMutation.mutate();
-          }}
-        >
-          <CardHeader className="flex items-start gap-3">
-            <IconTile>
-              <ShieldCheck />
-            </IconTile>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle>Cloudflare Turnstile</CardTitle>
-                {turnstileSettings &&
-                  (turnstileSettings.siteKey && turnstileSettings.hasSecretKey ? (
-                    <Badge variant="success">Configured</Badge>
-                  ) : (
-                    <Badge variant="muted">Off</Badge>
-                  ))}
-              </div>
-              <CardDescription>
-                Protect login pages with Cloudflare Turnstile captcha verification.
-              </CardDescription>
+            {/* Saving stays disabled until the current values have loaded, so a failed load cannot overwrite them with blanks. */}
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                variant="solid"
+                isLoading={updateCorsMutation.isPending}
+                loadingLabel="Saving"
+                disabled={!corsQuery.isSuccess}
+              >
+                Save CORS origins
+              </Button>
             </div>
-          </CardHeader>
-          <CardContent>
+          </form>
+        </Section>
+
+        <Section
+          title="Cloudflare Turnstile"
+          description="Protect login pages with Cloudflare Turnstile captcha verification."
+        >
+          <form
+            aria-busy={turnstileQuery.isLoading || undefined}
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateTurnstileMutation.mutate();
+            }}
+            className="grid gap-4"
+          >
             {turnstileQuery.isLoading ? (
-              <div className="space-y-4">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-              </div>
+              <>
+                <Skeleton className="h-8" />
+                <Skeleton className="h-8" />
+              </>
             ) : turnstileQuery.isError ? (
               <ErrorState
-                title="Turnstile settings did not load"
+                message="Turnstile settings could not be loaded. The server did not respond."
                 onRetry={() => turnstileQuery.refetch()}
                 isRetrying={turnstileQuery.isFetching}
-                className="py-6"
               />
             ) : (
-              <div className="space-y-4">
+              <>
+                {turnstileSettings &&
+                  (turnstileSettings.siteKey && turnstileSettings.hasSecretKey ? (
+                    <Status tone="success">Configured</Status>
+                  ) : (
+                    <Status tone="off">Off</Status>
+                  ))}
                 <Input
                   label="Site key"
                   name="turnstile-site-key"
-                  className="font-mono text-xs"
+                  mono
                   autoComplete="off"
                   spellCheck={false}
                   value={turnstileSiteKey}
@@ -192,7 +175,7 @@ export function SettingsPage() {
                 <PasswordInput
                   label="Secret key"
                   name="turnstile-secret-key"
-                  className="font-mono text-xs"
+                  mono
                   autoComplete="off"
                   value={turnstileSecretKey}
                   onChange={(e) => setTurnstileSecretKey(e.target.value)}
@@ -204,26 +187,31 @@ export function SettingsPage() {
                         href="https://dash.cloudflare.com/turnstile"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-0.5 font-medium text-accent-text underline-offset-2 hover:underline"
+                        className="type-link"
                       >
-                        Cloudflare dashboard
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        <span className="sr-only">(opens in a new tab)</span>
+                        Cloudflare Turnstile dashboard
+                        <span className="sr-only"> (opens in a new tab)</span>
                       </a>
                       .
                     </>
                   }
                 />
-              </div>
+              </>
             )}
-          </CardContent>
-          <CardFooter className="justify-end">
-            <Button type="submit" isLoading={updateTurnstileMutation.isPending} disabled={!turnstileQuery.isSuccess}>
-              Save Turnstile settings
-            </Button>
-          </CardFooter>
-        </form>
-      </Card>
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                variant="solid"
+                isLoading={updateTurnstileMutation.isPending}
+                loadingLabel="Saving"
+                disabled={!turnstileQuery.isSuccess}
+              >
+                Save Turnstile settings
+              </Button>
+            </div>
+          </form>
+        </Section>
+      </div>
     </div>
   );
 }

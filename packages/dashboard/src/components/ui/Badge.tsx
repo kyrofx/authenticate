@@ -1,42 +1,56 @@
-import { type HTMLAttributes, type ReactNode, forwardRef } from 'react';
+import { type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
-export type BadgeVariant = 'default' | 'success' | 'warning' | 'error' | 'info' | 'muted';
-
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
-  variant?: BadgeVariant;
-  /** Leading icon. Status badges should carry one so colour is not the only signal. */
-  icon?: ReactNode;
+  /** `accent` only flags something the person must act on. Everything else is neutral. */
+  variant?: 'neutral' | 'accent';
 }
 
-const variants: Record<BadgeVariant, string> = {
-  default: 'bg-accent-muted text-accent-text border-accent-border',
-  success: 'bg-success-muted text-success border-success-border',
-  warning: 'bg-warning-muted text-warning border-warning-border',
-  error: 'bg-error-muted text-error border-error-border',
-  info: 'bg-info-muted text-info border-info-border',
-  muted: 'bg-bg-subtle text-fg-muted border-border',
-};
-
-export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
-  ({ className, variant = 'default', icon, children, ...props }, ref) => (
+/** kn-badge: neutral, mono, uppercase, outlined. Never a status fill. */
+export function Badge({ className, variant = 'neutral', ...props }: BadgeProps) {
+  return (
     <span
-      ref={ref}
       className={cn(
-        'inline-flex items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-px text-xs font-medium leading-5',
-        variants[variant],
+        'inline-flex h-[20px] shrink-0 items-center whitespace-nowrap rounded-sm border px-1 font-mono text-label uppercase',
+        variant === 'accent'
+          ? 'border-transparent bg-accent-subtle text-accent-text'
+          : 'border-border-strong text-text-muted',
         className
       )}
       {...props}
+    />
+  );
+}
+
+export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'off';
+
+const tones: Record<StatusTone, string> = {
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  info: 'text-info',
+  off: 'text-text-muted',
+};
+
+export interface StatusProps extends HTMLAttributes<HTMLSpanElement> {
+  tone: StatusTone;
+  /** A 16px icon in place of the dot. The word is still required. */
+  icon?: ReactNode;
+}
+
+/** kn-status: a dot or icon plus a word, in the status colour. Colour never appears without the word. */
+export function Status({ tone, icon, className, children, ...props }: StatusProps) {
+  return (
+    <span
+      className={cn('inline-flex items-center whitespace-nowrap text-small', icon ? 'gap-1' : 'gap-2', tones[tone], className)}
+      {...props}
     >
-      {icon && (
-        <span className="shrink-0 [&>svg]:h-3 [&>svg]:w-3" aria-hidden="true">
-          {icon}
-        </span>
+      {icon ? (
+        <span aria-hidden="true">{icon}</span>
+      ) : (
+        <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-current" aria-hidden="true" />
       )}
       {children}
     </span>
-  )
-);
-
-Badge.displayName = 'Badge';
+  );
+}

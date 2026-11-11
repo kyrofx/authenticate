@@ -1,32 +1,16 @@
 import { Link } from 'react-router-dom';
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  Badge,
-  CopyButton,
-  PageHeader,
-} from '@/components/ui';
+import { Panel, PanelHead, PanelTitle, PanelBody, Badge, CopyButton, PageHeader } from '@/components/ui';
 
 function CodeBlock({ children, label }: { children: string; label: string }) {
   return (
-    <div className="code-well relative">
-      <pre className="scrollbar-thin overflow-x-auto whitespace-pre p-3.5 pr-12" tabIndex={0} aria-label={label}>
+    <div className="relative">
+      <pre className="code-block overflow-x-auto whitespace-pre pr-12" tabIndex={0} aria-label={label}>
         {children}
       </pre>
-      <CopyButton value={children} label={label.toLowerCase()} className="absolute right-1.5 top-1.5" />
+      <span className="absolute right-1 top-1">
+        <CopyButton value={children} label={label.toLowerCase()} />
+      </span>
     </div>
-  );
-}
-
-function MethodBadge({ method }: { method: string }) {
-  const variant = method === 'GET' ? 'success' : 'warning';
-  return (
-    <Badge variant={variant} className="font-mono">
-      {method}
-    </Badge>
   );
 }
 
@@ -46,29 +30,29 @@ function Endpoint({ method, path, scope, description, exampleResponse }: Endpoin
   const anchor = endpointAnchor(method, path);
 
   return (
-    <Card id={anchor} className="scroll-mt-6">
-      <CardHeader>
-        <h3 className="flex flex-wrap items-center gap-2.5 font-sans tracking-normal">
-          <MethodBadge method={method} />
-          <code className="break-all font-mono text-sm text-fg">{path}</code>
+    <Panel id={anchor} className="scroll-mt-6">
+      <PanelHead>
+        <h3 className="flex min-w-0 flex-wrap items-center gap-2 font-normal">
+          <Badge>{method}</Badge>
+          <code className="type-code break-all">{path}</code>
         </h3>
-        <CardDescription className="mt-3">{description}</CardDescription>
-        <p className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
-          Required scope:
-          <Badge variant="muted" className="font-mono">{scope}</Badge>
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-fg-subtle">Example request</p>
+        <span className="flex items-center gap-2">
+          <span className="type-label">Required scope</span>
+          <code className="chip">{scope}</code>
+        </span>
+      </PanelHead>
+      <PanelBody className="grid gap-4">
+        <p className="max-w-measure">{description}</p>
+        <div className="grid gap-1">
+          <p className="type-label">Example request</p>
           <CodeBlock label="Example request">{`curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  ${window.location.origin}${path}`}</CodeBlock>
         </div>
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-fg-subtle">Example response</p>
+        <div className="grid gap-1">
+          <p className="type-label">Example response</p>
           <CodeBlock label="Example response">{exampleResponse}</CodeBlock>
         </div>
-      </CardContent>
-    </Card>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -84,48 +68,51 @@ const ENDPOINT_INDEX: Array<{ method: string; path: string }> = [
 
 export function ApiDocsPage() {
   return (
-    <div className="max-w-4xl space-y-6">
-      <PageHeader title="API documentation" description="Reference for the Aegis public API" />
+    <div className="space-y-6">
+      <PageHeader title="API documentation" />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Authentication</CardTitle>
-          <CardDescription>
+      <Panel>
+        <PanelHead>
+          <PanelTitle>Authentication</PanelTitle>
+        </PanelHead>
+        <PanelBody className="grid gap-4">
+          <p className="max-w-measure">
             All API requests require a Bearer token. Create an API key from the{' '}
-            <Link to="/dashboard/api-keys" className="font-medium text-accent-text underline-offset-2 hover:underline">
-              API Keys page
+            <Link to="/dashboard/api-keys" className="type-link">
+              API keys page
             </Link>{' '}
             and include it in the Authorization header.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <CodeBlock label="Example request">{`curl -H "Authorization: Bearer aegis_xxxxxxxxxxxx" \\\n  ${window.location.origin}/api/v1/users/me`}</CodeBlock>
-          <p className="mt-3 max-w-prose text-sm text-fg-muted">
-            Each API key has scopes that control which endpoints it can access. If a key is missing the required scope, the request will return <code className="code-inline">403 Forbidden</code>.
           </p>
-        </CardContent>
-      </Card>
+          <CodeBlock label="Example request">{`curl -H "Authorization: Bearer ak_xxxxxxxxxxxx" \\\n  ${window.location.origin}/api/v1/users/<user-id>`}</CodeBlock>
+          <p className="max-w-measure text-text-muted">
+            Each API key has scopes that control which endpoints it can access. If a key is missing the required scope, the request will return <code className="chip">403 Forbidden</code>.
+          </p>
+        </PanelBody>
+      </Panel>
 
-      <nav aria-label="Endpoints" className="rounded-lg border border-border bg-bg-surface p-4 sm:p-5">
-        <h2 className="font-sans text-base font-medium tracking-normal text-fg">Endpoints</h2>
-        <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
-          {ENDPOINT_INDEX.map((endpoint) => (
-            <li key={`${endpoint.method} ${endpoint.path}`}>
-              <a
-                href={`#${endpointAnchor(endpoint.method, endpoint.path)}`}
-                className="group flex items-center gap-2 rounded-sm py-0.5 text-xs"
-              >
-                <span className="w-9 shrink-0 font-mono text-fg-subtle">{endpoint.method}</span>
-                <code className="truncate font-mono text-fg-muted underline-offset-2 group-hover:text-fg group-hover:underline">
-                  {endpoint.path}
-                </code>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <Panel>
+        <PanelHead>
+          <PanelTitle>Endpoints</PanelTitle>
+          <span className="type-data text-text-muted">{ENDPOINT_INDEX.length}</span>
+        </PanelHead>
+        <nav aria-label="Endpoints">
+          <ul>
+            {ENDPOINT_INDEX.map((endpoint) => (
+              <li key={`${endpoint.method} ${endpoint.path}`} className="border-b last:border-b-0">
+                <a
+                  href={`#${endpointAnchor(endpoint.method, endpoint.path)}`}
+                  className="flex h-row items-center gap-3 px-4 hover:bg-bg-hover"
+                >
+                  <span className="type-label w-12">{endpoint.method}</span>
+                  <code className="type-code truncate underline underline-offset-4">{endpoint.path}</code>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </Panel>
 
-      <div className="space-y-4">
+      <div className="space-y-6">
         <Endpoint
           method="GET"
           path="/api/v1/users/:identifier"

@@ -11,9 +11,9 @@ function rateLimitHandler(message: string) {
     }
     res.status(429).render('error', {
       statusCode: 429,
-      title: 'Too Many Requests',
+      title: 'Too many requests',
       message,
-      detail: 'You\'ve sent too many requests in a short period. Please wait a moment and try again.',
+      detail: 'Wait a few minutes, then try again.',
       retryUrl: null,
     });
   };
@@ -47,7 +47,7 @@ export const globalRateLimit = rateLimit({
   max: config.RATE_LIMIT_MAX_REQUESTS,
   standardHeaders: true,
   legacyHeaders: false,
-  handler: rateLimitHandler('Too many requests, please try again later.'),
+  handler: rateLimitHandler('Too many requests. Try again later.'),
   keyGenerator: getClientIpKey,
 });
 
@@ -57,7 +57,7 @@ export const authRateLimit = rateLimit({
   max: config.AUTH_RATE_LIMIT_MAX,
   standardHeaders: false,
   legacyHeaders: false,
-  handler: rateLimitHandler('Too many authentication attempts, please try again later.'),
+  handler: rateLimitHandler('Too many sign-in attempts. Try again later.'),
   keyGenerator: (req) => `${getClientIpKey(req)}:${getRateLimitAccount(req)}`,
   // Only responses with a status < 400 are forgiven. Every failed
   // authentication attempt must therefore be answered with a 4xx, including
@@ -72,7 +72,7 @@ export const emailRateLimit = rateLimit({
   max: config.AUTH_RATE_LIMIT_MAX * 3,
   standardHeaders: false,
   legacyHeaders: false,
-  handler: rateLimitHandler('Too many authentication attempts for this account, please try again later.'),
+  handler: rateLimitHandler('Too many sign-in attempts for this account. Try again later.'),
   keyGenerator: (req) => `email:${getRateLimitAccount(req)}`,
   // A request that names no account cannot be a guess against one, and
   // letting such requests share a single `email:` bucket allowed anyone to
@@ -87,7 +87,7 @@ export const strictRateLimit = rateLimit({
   max: 5,
   standardHeaders: false,
   legacyHeaders: false,
-  handler: rateLimitHandler('Too many attempts, please try again in an hour.'),
+  handler: rateLimitHandler('Too many attempts. Try again in an hour.'),
   keyGenerator: getClientIpKey,
 });
 
@@ -98,7 +98,7 @@ export const avatarRateLimit = rateLimit({
   max: 60,
   standardHeaders: false,
   legacyHeaders: false,
-  handler: rateLimitHandler('Too many requests, please try again later.'),
+  handler: rateLimitHandler('Too many requests. Try again later.'),
   keyGenerator: getClientIpKey,
 });
 

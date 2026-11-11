@@ -1,43 +1,28 @@
-import { useEffect, useState } from 'react';
+// Shared Recharts presentation. Charts are monochrome and do not animate.
 
-// Shared Recharts presentation so every chart reads the same in both themes.
+export const chartAxisTick = { fill: 'var(--text-subtle)', fontSize: 13, fontFamily: 'var(--font-mono)' } as const;
 
-export const chartAxisTick = { fill: 'var(--fg-muted)', fontSize: 12 } as const;
-
+// A floating layer like any other: bg-raised with a border-strong edge, no elevation.
 export const chartTooltipProps = {
-  cursor: { stroke: 'var(--border-strong)', strokeWidth: 1, fill: 'var(--bg-subtle)', fillOpacity: 0.6 },
+  cursor: { stroke: 'var(--border-strong)', strokeWidth: 1 },
   contentStyle: {
-    backgroundColor: 'var(--bg-elevated)',
-    border: '1px solid var(--border-default)',
+    backgroundColor: 'var(--bg-raised)',
+    border: '1px solid var(--border-strong)',
     borderRadius: 'var(--radius-md)',
-    boxShadow: 'var(--shadow-md)',
-    fontSize: 12,
-    padding: '8px 10px',
+    font: '400 13px/18px var(--font-sans)',
+    padding: 'var(--space-2) var(--space-3)',
   },
-  labelStyle: { color: 'var(--fg-default)', fontWeight: 500, marginBottom: 4 },
-  itemStyle: { color: 'var(--fg-muted)', padding: 0 },
+  labelStyle: { color: 'var(--text)', fontWeight: 500 },
+  itemStyle: { color: 'var(--text-muted)', padding: 0 },
+  isAnimationActive: false,
 } as const;
 
-export const CHART_SERIES = [
-  'var(--chart-1)',
-  'var(--chart-2)',
-  'var(--chart-3)',
-  'var(--chart-4)',
-  'var(--chart-5)',
-] as const;
-
-/** Recharts animates in JavaScript, so the CSS reduced-motion rule cannot reach it. */
-export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const handle = () => setReduced(mq.matches);
-    mq.addEventListener('change', handle);
-    return () => mq.removeEventListener('change', handle);
-  }, []);
-
-  return reduced;
-}
+// Two series: the first text-muted solid, the second danger dashed.
+export const seriesFirst = { stroke: 'var(--text-muted)', strokeWidth: 1.5, dot: false, isAnimationActive: false } as const;
+export const seriesSecond = {
+  stroke: 'var(--danger)',
+  strokeWidth: 1.5,
+  strokeDasharray: '5 4',
+  dot: false,
+  isAnimationActive: false,
+} as const;

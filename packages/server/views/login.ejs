@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>">
 <head>
   <%- include('partials/head') %>
   <title><%= requiresTwoFactor ? 'Two-step verification' : 'Sign in' %> - <%= clientName %></title>
@@ -9,135 +9,120 @@
 </head>
 <body>
   <% if (loginBackground) { %>
-    <img class="bg-image" src="<%= loginBackground %>" alt="" aria-hidden="true">
-    <div class="bg-overlay"></div>
+    <img class="kn-auth-bg" src="<%= loginBackground %>" alt="" aria-hidden="true">
+    <div class="kn-auth-bg-scrim"></div>
   <% } else { %>
-    <div class="rings" aria-hidden="true"></div>
+    <div class="kn-rings" aria-hidden="true"></div>
   <% } %>
 
-  <main class="page">
-    <div class="column">
-      <div class="card">
+  <main class="kn-auth">
+    <div class="kn-auth-panel">
+      <div class="kn-auth-head">
         <% if (clientLogo) { %>
-          <img src="<%= clientLogo %>" alt="<%= clientName %>" class="client-logo">
+          <img class="kn-auth-logo" src="<%= clientLogo %>" alt="<%= clientName %>">
         <% } else { %>
-          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
+          <%- include('partials/logo') %>
         <% } %>
-
         <% if (!requiresTwoFactor) { %>
-          <h1>Sign in</h1>
-          <p class="lede">to continue to <strong><%= clientName %></strong></p>
+          <h1 class="kn-h2">Sign in</h1>
+          <p class="kn-muted">to continue to <%= clientName %></p>
         <% } else { %>
-          <h1>Two-step verification</h1>
-          <p class="lede" id="totpHelp">Enter the 6-digit code from your authenticator app to continue to <strong><%= clientName %></strong>.</p>
+          <h1 class="kn-h2">Two-step verification</h1>
+          <p class="kn-muted" id="totpHelp">Enter the 6-digit code from your authenticator app to continue to <%= clientName %>.</p>
         <% } %>
-
-        <div class="stack">
-          <%
-            // The server announces the second step through `error`. The heading already
-            // says it, so that one prompt is not shown as a failure. Anything else
-            // (missing or wrong code, lockout) still is.
-            var isStepPrompt = requiresTwoFactor && error === 'Enter your two-factor code';
-          %>
-          <% if (error && !isStepPrompt) { %>
-            <div class="alert alert-error" role="alert">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-              <span><%= error %></span>
-            </div>
-          <% } %>
-
-          <form method="post" action="/interaction/<%= uid %>/login" class="stack-form" id="loginForm">
-            <% if (!requiresTwoFactor) { %>
-            <div class="field">
-              <label for="email">Email</label>
-              <input
-                class="input"
-                type="email"
-                id="email"
-                name="email"
-                value="<%= email || '' %>"
-                placeholder="you@example.com"
-                required
-                autocomplete="username"
-                autocapitalize="none"
-                spellcheck="false"
-                <%= email ? '' : 'autofocus' %>
-                maxlength="254"
-              >
-            </div>
-
-            <div class="field">
-              <label for="password">Password</label>
-              <div class="input-wrap">
-                <input
-                  class="input"
-                  type="password"
-                  id="password"
-                  name="password"
-                  placeholder="Enter your password"
-                  required
-                  autocomplete="current-password"
-                  <%= email ? 'autofocus' : '' %>
-                  maxlength="128"
-                >
-                <%- include('partials/password-toggle', { target: 'password' }) %>
-              </div>
-            </div>
-            <% } else { %>
-              <div class="field">
-                <label for="totpCode" id="totpLabel">Verification code</label>
-                <input
-                  type="text"
-                  id="totpCode"
-                  name="totpCode"
-                  placeholder="000000"
-                  class="input code-input"
-                  maxlength="20"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  autocapitalize="characters"
-                  spellcheck="false"
-                  aria-describedby="totpHelp"
-                  autofocus
-                  required
-                >
-              </div>
-              <button type="button" class="btn-link" id="recoveryToggle">Use a recovery code instead</button>
-            <% } %>
-
-            <% if (turnstileSiteKey) { %>
-              <div class="turnstile-wrapper">
-                <div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>" data-theme="dark"></div>
-              </div>
-            <% } %>
-
-            <button type="submit" class="btn btn-primary btn-block" id="submitBtn">
-              <%= requiresTwoFactor ? 'Verify' : 'Sign in' %>
-            </button>
-          </form>
-        </div>
-
-        <div class="card-footer">
-          <a href="/interaction/<%= uid %>/abort">Cancel and go back</a>
-        </div>
       </div>
 
-      <% if (clientLogo) { %>
-        <p class="secured-by">Secured by <img src="/static/logo-small.png" alt="Aegis"></p>
+      <% if (error) { %>
+        <div class="kn-alert kn-alert-danger" role="alert">
+          <%- include('partials/icon', { name: 'circle-alert' }) %>
+          <span><%= error %></span>
+        </div>
       <% } %>
+
+      <form class="kn-auth-form" method="post" action="/interaction/<%= uid %>/login" id="loginForm">
+        <% if (!requiresTwoFactor) { %>
+          <div class="kn-field">
+            <label class="kn-field-label" for="email">Email</label>
+            <input
+              class="kn-input"
+              type="email"
+              id="email"
+              name="email"
+              value="<%= email || '' %>"
+              required
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              <%= email ? '' : 'autofocus' %>
+              maxlength="254"
+            >
+          </div>
+
+          <div class="kn-field">
+            <label class="kn-field-label" for="password">Password</label>
+            <span class="kn-input-wrap">
+              <input
+                class="kn-input"
+                type="password"
+                id="password"
+                name="password"
+                required
+                autocomplete="current-password"
+                <%= email ? 'autofocus' : '' %>
+                maxlength="128"
+              >
+              <%- include('partials/password-toggle', { target: 'password' }) %>
+            </span>
+          </div>
+        <% } else { %>
+          <div class="kn-field">
+            <label class="kn-field-label" for="totpCode" id="totpLabel">Authenticator code</label>
+            <input
+              class="kn-code-input"
+              type="text"
+              id="totpCode"
+              name="totpCode"
+              maxlength="20"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              autocapitalize="characters"
+              spellcheck="false"
+              aria-describedby="totpHelp"
+              autofocus
+              required
+            >
+          </div>
+        <% } %>
+
+        <% if (turnstileSiteKey) { %>
+          <div class="aegis-captcha">
+            <div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>"></div>
+          </div>
+        <% } %>
+
+        <button class="kn-btn kn-btn-primary kn-btn-block" type="submit" id="submitBtn"><%= requiresTwoFactor ? 'Verify code' : 'Sign in' %></button>
+      </form>
+
+      <hr class="kn-rule">
+
+      <div class="aegis-links">
+        <% if (requiresTwoFactor) { %>
+          <button class="kn-btn-link" type="button" id="recoveryToggle">Use a recovery code instead</button>
+        <% } %>
+        <a class="kn-btn-link" href="/interaction/<%= uid %>/abort">Cancel and go back</a>
+      </div>
     </div>
+
+    <% if (clientLogo) { %>
+      <p class="kn-auth-foot">Secured by Aegis</p>
+    <% } %>
   </main>
 
   <%- include('partials/scripts') %>
   <script nonce="<%= cspNonce %>">
     (function() {
-      // Match the captcha to the page theme before the widget renders.
-      var widget = document.querySelector('.cf-turnstile');
-      if (widget && document.documentElement.classList.contains('light')) {
-        widget.setAttribute('data-theme', 'light');
-      }
-
-      // Recovery codes are letters and digits, so the numeric keypad has to go.
+      // Recovery codes are letters and digits, so the field stops being a
+      // 6-digit numeric code input.
       var recoveryToggle = document.getElementById('recoveryToggle');
       var totpInput = document.getElementById('totpCode');
       if (recoveryToggle && totpInput) {
@@ -146,19 +131,20 @@
         recoveryToggle.addEventListener('click', function() {
           usingRecovery = !usingRecovery;
           totpInput.value = '';
+          totpInput.className = usingRecovery ? 'kn-input kn-input-mono' : 'kn-code-input';
           totpInput.setAttribute('inputmode', usingRecovery ? 'text' : 'numeric');
-          totpInput.setAttribute('placeholder', usingRecovery ? 'XXXX-XXXX-XXXX' : '000000');
           totpInput.setAttribute('autocomplete', usingRecovery ? 'off' : 'one-time-code');
-          totpLabel.textContent = usingRecovery ? 'Recovery code' : 'Verification code';
+          totpLabel.textContent = usingRecovery ? 'Recovery code' : 'Authenticator code';
           recoveryToggle.textContent = usingRecovery ? 'Use an authenticator code instead' : 'Use a recovery code instead';
           totpInput.focus();
         });
       }
 
+      // While the request is in flight the button is disabled and says so.
       var form = document.getElementById('loginForm');
       var btn = document.getElementById('submitBtn');
       var idleLabel = btn.textContent;
-      var busyLabel = '<%= requiresTwoFactor ? 'Verifying...' : 'Signing in...' %>';
+      var busyLabel = '<%= requiresTwoFactor ? 'Verifying code' : 'Signing in' %>';
       var lastSubmit = 0;
       form.addEventListener('submit', function(e) {
         var now = Date.now();
@@ -167,9 +153,11 @@
           return;
         }
         lastSubmit = now;
+        form.setAttribute('aria-busy', 'true');
         btn.disabled = true;
         btn.textContent = busyLabel;
         setTimeout(function() {
+          form.removeAttribute('aria-busy');
           btn.disabled = false;
           btn.textContent = idleLabel;
         }, 3000);

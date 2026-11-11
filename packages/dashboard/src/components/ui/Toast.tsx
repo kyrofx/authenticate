@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
-import { cn } from '@/lib/utils';
 
 type ToastKind = 'success' | 'error' | 'info';
 
@@ -11,6 +10,7 @@ interface ToastItem {
   kind: ToastKind;
   title: string;
   description?: string;
+  /** Milliseconds before it dismisses itself; 0 stays until dismissed. */
   duration: number;
 }
 
@@ -34,31 +34,32 @@ const useToastStore = create<ToastState>((set) => ({
 }));
 
 interface ToastOptions {
+  /** A second sentence: what to do next. */
   description?: string;
-  duration?: number;
 }
 
 /**
- * Notifications for mutation results. Callable from anywhere, including
- * react-query callbacks:
+ * Notifications for mutation results, callable from anywhere:
  *
- *   toast.success('User created')
- *   toast.error('Could not delete the client', { description: message })
+ *   toast.success('User created.')
+ *   toast.error('The client was not deleted.', { description: message })
+ *
+ * Success dismisses after about five seconds. Errors stay until dismissed.
  */
 export const toast = {
   success: (title: string, options?: ToastOptions) =>
-    useToastStore.getState().push({ kind: 'success', title, duration: 4000, ...options }),
+    useToastStore.getState().push({ kind: 'success', title, duration: 5000, ...options }),
   error: (title: string, options?: ToastOptions) =>
-    useToastStore.getState().push({ kind: 'error', title, duration: 8000, ...options }),
+    useToastStore.getState().push({ kind: 'error', title, duration: 0, ...options }),
   info: (title: string, options?: ToastOptions) =>
     useToastStore.getState().push({ kind: 'info', title, duration: 5000, ...options }),
   dismiss: (id: number) => useToastStore.getState().dismiss(id),
 };
 
-const kindStyles: Record<ToastKind, { icon: JSX.Element; bar: string }> = {
-  success: { icon: <CircleCheck className="h-4 w-4 text-success" aria-hidden="true" />, bar: 'bg-success' },
-  error: { icon: <CircleAlert className="h-4 w-4 text-error" aria-hidden="true" />, bar: 'bg-error' },
-  info: { icon: <Info className="h-4 w-4 text-info" aria-hidden="true" />, bar: 'bg-info' },
+const icons: Record<ToastKind, JSX.Element> = {
+  success: <CircleCheck className="mt-px text-success" aria-hidden="true" />,
+  error: <CircleAlert className="mt-px text-danger" aria-hidden="true" />,
+  info: <Info className="mt-px text-info" aria-hidden="true" />,
 };
 
 function ToastCard({ item }: { item: ToastItem }) {
@@ -68,7 +69,7 @@ function ToastCard({ item }: { item: ToastItem }) {
   const startedAt = useRef(0);
 
   const start = () => {
-    if (timer.current !== null) return;
+    if (item.duration === 0 || timer.current !== null) return;
     startedAt.current = Date.now();
     timer.current = window.setTimeout(() => dismiss(item.id), remaining.current);
   };
@@ -88,8 +89,6 @@ function ToastCard({ item }: { item: ToastItem }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const style = kindStyles[item.kind];
-
   return (
     <div
       role={item.kind === 'error' ? 'alert' : 'status'}
@@ -97,34 +96,33 @@ function ToastCard({ item }: { item: ToastItem }) {
       onMouseLeave={start}
       onFocus={pause}
       onBlur={start}
-      className="pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-lg border border-border bg-bg-elevated py-3 pl-4 pr-2 shadow-md animate-toast-in"
+      className="pointer-events-auto flex w-full animate-enter items-start gap-2 rounded-md border border-border-strong bg-bg-raised p-3 text-small text-text"
     >
-      <span className={cn('absolute inset-y-0 left-0 w-[3px]', style.bar)} aria-hidden="true" />
-      <span className="mt-0.5 shrink-0">{style.icon}</span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-fg">{item.title}</p>
-        {item.description && <p className="mt-0.5 break-words text-xs text-fg-muted">{item.description}</p>}
-      </div>
+      {icons[item.kind]}
+      <span className="min-w-0 flex-1 break-words">
+        {item.title}
+        {item.description && <> {item.description}</>}
+      </span>
       <button
         type="button"
         onClick={() => dismiss(item.id)}
-        aria-label="Dismiss notification"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-bg-subtle hover:text-fg"
+        aria-label="Dismiss"
+        className="-my-px grid h-[20px] w-[20px] shrink-0 place-items-center rounded-sm text-text-muted hover:bg-bg-hover hover:text-text"
       >
-        <X className="h-3.5 w-3.5" aria-hidden="true" />
+        <X aria-hidden="true" />
       </button>
     </div>
   );
 }
 
-/** Mount once at the app root. */
+/** kn-toast-stack: bottom right, bottom centre on phones. Mount once at the app root. */
 export function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
 
   return createPortal(
     <div
       aria-label="Notifications"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex flex-col items-center gap-2 p-4 sm:inset-x-auto sm:right-0 sm:w-[24rem] sm:items-end"
+      className="pointer-events-none fixed bottom-6 right-6 z-50 grid w-full max-w-toast gap-2 max-sm:bottom-4 max-sm:left-4 max-sm:right-4 max-sm:w-auto max-sm:max-w-none"
     >
       {toasts.map((item) => (
         <ToastCard key={item.id} item={item} />

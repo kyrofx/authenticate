@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Filter, ScrollText } from 'lucide-react';
+import { Filter } from 'lucide-react';
 import {
-  Card,
-  CardHeader,
-  CardContent,
+  Panel,
+  PanelHead,
   Input,
   Button,
   Table,
@@ -16,30 +15,25 @@ import {
   TableSkeleton,
   TableMessage,
   Pagination,
-  Badge,
+  Status,
   EmptyState,
   ErrorState,
   PageHeader,
-  Spinner,
+  type StatusTone,
 } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 
-const ACTION_VARIANTS: Record<string, 'default' | 'success' | 'warning' | 'error' | 'muted'> = {
+// Only actions that are an outcome carry a status colour; the rest are plain text.
+const ACTION_TONES: Record<string, StatusTone> = {
   login: 'success',
-  login_failed: 'error',
-  logout: 'muted',
-  register: 'default',
+  login_failed: 'danger',
   password_reset: 'warning',
   totp_enable: 'success',
   totp_disable: 'warning',
-  lockout: 'error',
-  user_create: 'default',
-  user_update: 'muted',
-  user_delete: 'error',
-  client_create: 'default',
-  client_update: 'muted',
-  client_delete: 'error',
+  lockout: 'danger',
+  user_delete: 'danger',
+  client_delete: 'danger',
   authorize: 'success',
 };
 
@@ -59,11 +53,10 @@ export function AuditLogsPage() {
 
   const logs = data?.logs || [];
   const total = data?.total || 0;
-  const totalPages = Math.ceil(total / 50);
 
-  const getActionVariant = (action: string): 'default' | 'success' | 'warning' | 'error' | 'muted' => {
+  const getActionTone = (action: string): StatusTone | null => {
     const key = action.split('.').pop() || action;
-    return ACTION_VARIANTS[key] || 'muted';
+    return ACTION_TONES[key] || null;
   };
 
   const formatAction = (action: string): string => {
@@ -80,14 +73,15 @@ export function AuditLogsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Audit logs" description="Security and activity history" />
+      <PageHeader title="Audit logs" />
 
-      <Card>
-        <CardHeader className="flex flex-wrap items-end justify-between gap-3">
+      <Panel aria-busy={isLoading || isFetching || undefined}>
+        <PanelHead>
           <Input
             type="search"
             label="Filter by action"
             hideLabel
+            controlSize="sm"
             leftIcon={<Filter />}
             placeholder="Filter by action (e.g., user.login)"
             value={actionFilter}
@@ -95,99 +89,93 @@ export function AuditLogsPage() {
               setActionFilter(e.target.value);
               setPage(0);
             }}
-            wrapperClassName="w-full sm:max-w-sm"
+            wrapperClassName="w-full sm:w-[320px]"
             autoCapitalize="none"
             spellCheck={false}
           />
-          <p className="tabular text-xs text-fg-subtle" aria-live="polite">
-            {isLoading ? 'Loading entries' : `${total} ${total === 1 ? 'entry' : 'entries'}`}
-            {isFetching && !isLoading && <Spinner className="ml-2 h-3 w-3" label="Refreshing" />}
-          </p>
-        </CardHeader>
-        <CardContent className="px-0 pb-0 sm:px-0 sm:pb-0">
-          <Table className="min-w-[44rem]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Action</TableHead>
-                <TableHead>User</TableHead>
-                <TableHead>Resource</TableHead>
-                <TableHead>IP address</TableHead>
-                <TableHead>Time</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableSkeleton columns={5} rows={8} />
-              ) : isError ? (
-                <TableMessage columns={5}>
-                  <ErrorState title="Audit logs did not load" onRetry={() => refetch()} isRetrying={isFetching} />
-                </TableMessage>
-              ) : logs.length === 0 ? (
-                <TableMessage columns={5}>
-                  <EmptyState
-                    icon={<ScrollText />}
-                    title={actionFilter ? 'No entries match this filter' : 'No audit logs yet'}
-                    description={
-                      actionFilter
-                        ? 'Actions are matched as written, for example user.login or client.update.'
-                        : 'Sign-ins, account changes and admin actions are recorded here as they happen.'
-                    }
-                    action={
-                      actionFilter ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setActionFilter('');
-                            setPage(0);
-                          }}
-                        >
-                          Clear filter
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-                </TableMessage>
-              ) : (
-                logs.map((log) => (
-                  <TableRow key={log.id}>
-                    <TableCell>
-                      <Badge variant={getActionVariant(log.action)}>
-                        {formatAction(log.action)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-fg-muted">
-                      {log.user_id ? (
-                        <span className="font-mono text-xs" title={log.user_id}>{log.user_id.slice(0, 8)}...</span>
-                      ) : (
-                        <span className="text-fg-subtle">Anonymous</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {log.resource_type && log.resource_id ? (
-                        <span className="text-sm">
-                          <span className="text-fg-muted">{log.resource_type}:</span>{' '}
-                          <span className="font-mono text-xs" title={log.resource_id}>{log.resource_id.slice(0, 8)}...</span>
-                        </span>
-                      ) : (
-                        <span className="text-fg-subtle" aria-label="None">-</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-fg-muted">
-                      {log.ip_address || <span aria-label="Unknown">-</span>}
-                    </TableCell>
-                    <TableCell className="tabular whitespace-nowrap text-fg-muted">
-                      {formatDateTime(log.created_at)}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+          <span className="type-data text-text-muted" aria-live="polite">
+            {isLoading ? 'Loading' : `${total.toLocaleString('en-US')} ${total === 1 ? 'entry' : 'entries'}`}
+          </span>
+        </PanelHead>
+        <Table className="min-w-[720px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Action</TableHead>
+              <TableHead>User</TableHead>
+              <TableHead>Resource</TableHead>
+              <TableHead>IP address</TableHead>
+              <TableHead>Time</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeleton columns={5} rows={8} />
+            ) : isError ? (
+              <TableMessage columns={5}>
+                <ErrorState
+                  message="Audit logs could not be loaded. The server did not respond."
+                  onRetry={() => refetch()}
+                  isRetrying={isFetching}
+                />
+              </TableMessage>
+            ) : logs.length === 0 ? (
+              <TableMessage columns={5}>
+                <EmptyState
+                  message={actionFilter ? `No entries match "${actionFilter}".` : 'No audit log entries.'}
+                  action={
+                    actionFilter ? (
+                      <Button
+                        onClick={() => {
+                          setActionFilter('');
+                          setPage(0);
+                        }}
+                      >
+                        Clear filter
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </TableMessage>
+            ) : (
+              logs.map((log) => (
+                <TableRow key={log.id}>
+                  <TableCell>
+                    <ActionLabel tone={getActionTone(log.action)}>{formatAction(log.action)}</ActionLabel>
+                  </TableCell>
+                  <TableCell className="type-data">
+                    {log.user_id ? (
+                      <span title={log.user_id}>{log.user_id.slice(0, 8)}...</span>
+                    ) : (
+                      <span className="font-sans text-text-muted">Anonymous</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="type-data">
+                    {log.resource_type && log.resource_id ? (
+                      <span title={log.resource_id}>
+                        <span className="text-text-muted">{log.resource_type}:</span> {log.resource_id.slice(0, 8)}...
+                      </span>
+                    ) : (
+                      <span className="text-text-subtle" aria-label="None">-</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="type-data text-text-muted">
+                    {log.ip_address || <span aria-label="Unknown">-</span>}
+                  </TableCell>
+                  <TableCell className="type-data text-text-muted">{formatDateTime(log.created_at)}</TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
 
-          <Pagination page={page} totalPages={totalPages} total={total} noun="total" onPageChange={setPage} />
-        </CardContent>
-      </Card>
+        <Pagination page={page} pageSize={50} total={total} onPageChange={setPage} />
+      </Panel>
     </div>
   );
+}
+
+/** A plain word for routine actions; a status only where the action is one (succeeded, failed, needs a look). */
+function ActionLabel({ tone, children }: { tone: StatusTone | null; children: React.ReactNode }) {
+  if (!tone) return <span>{children}</span>;
+  return <Status tone={tone}>{children}</Status>;
 }

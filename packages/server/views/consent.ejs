@@ -1,79 +1,57 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>">
 <head>
   <%- include('partials/head') %>
-  <title>Authorize <%= clientName %></title>
+  <title>Allow access - <%= clientName %></title>
 </head>
 <body>
-  <div class="rings" aria-hidden="true"></div>
+  <div class="kn-rings" aria-hidden="true"></div>
 
-  <main class="page">
-    <div class="column">
-      <div class="card">
+  <main class="kn-auth">
+    <div class="kn-auth-panel">
+      <div class="kn-auth-head">
         <% if (clientLogo) { %>
-          <img src="<%= clientLogo %>" alt="<%= clientName %>" class="client-logo">
+          <img class="kn-auth-logo" src="<%= clientLogo %>" alt="">
         <% } else { %>
-          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
+          <%- include('partials/logo') %>
         <% } %>
-        <h1>Authorize</h1>
-        <p class="lede"><strong><%= clientName %></strong> wants to access your account</p>
-
-        <div class="stack">
-          <% if (requestedScopes.length > 0) { %>
-          <div>
-            <p class="label" id="scopeHeading">If you allow, it will be able to:</p>
-            <ul class="scope-list" aria-labelledby="scopeHeading">
-              <% requestedScopes.forEach(function(s) { %>
-                <li class="scope-item">
-                  <svg class="scope-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <% if (s === 'openid') { %>
-                      <path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6L12 3Z"/>
-                      <path d="m9 12 2 2 4-4"/>
-                    <% } else if (s === 'email') { %>
-                      <rect x="2" y="4" width="20" height="16" rx="2"/>
-                      <path d="M22 6l-10 7L2 6"/>
-                    <% } else if (s === 'profile') { %>
-                      <circle cx="12" cy="7" r="4"/>
-                      <path d="M5.5 21a7.5 7.5 0 0 1 13 0"/>
-                    <% } else { %>
-                      <circle cx="12" cy="12" r="10"/>
-                      <path d="M12 8v4l3 3"/>
-                    <% } %>
-                  </svg>
-                  <div class="scope-name">
-                    <% if (s === 'openid') { %>
-                      Verify your identity
-                    <% } else if (s === 'email') { %>
-                      View your email address
-                    <% } else if (s === 'profile') { %>
-                      View your profile information
-                    <% } else if (s === 'offline_access') { %>
-                      Stay connected while you are away
-                    <% } else { %>
-                      <span class="scope-raw"><%= s %></span>
-                    <% } %>
-                  </div>
-                </li>
-              <% }); %>
-            </ul>
-          </div>
-          <% } %>
-
-          <div class="button-row">
-            <a href="/interaction/<%= uid %>/abort" class="btn btn-secondary">Deny</a>
-            <form method="post" action="/interaction/<%= uid %>/consent">
-              <button type="submit" class="btn btn-primary">Allow</button>
-            </form>
-          </div>
-        </div>
-
-        <p class="fine-print">Only allow applications you trust.</p>
+        <h1 class="kn-h2"><%= clientName %></h1>
+        <p class="kn-muted"><%= clientName %> is asking for access to your account.</p>
       </div>
 
-      <% if (clientLogo) { %>
-        <p class="secured-by">Secured by <img src="/static/logo-small.png" alt="Aegis"></p>
+      <% if (requestedScopes.length > 0) { %>
+        <%
+          // Plain-language name for each scope; the raw scope sits beside it.
+          var scopeNames = {
+            openid: 'Confirm who you are',
+            profile: 'Your name and username',
+            email: 'Your email address',
+            offline_access: 'Stay signed in when you are away'
+          };
+        %>
+        <ul class="kn-list" aria-label="Access requested">
+          <% requestedScopes.forEach(function(s) { %>
+            <li>
+              <span><%= Object.prototype.hasOwnProperty.call(scopeNames, s) ? scopeNames[s] : 'Additional access' %></span>
+              <code class="kn-data kn-muted"><%= s %></code>
+            </li>
+          <% }); %>
+        </ul>
       <% } %>
+
+      <div class="kn-btn-row">
+        <a class="kn-btn" href="/interaction/<%= uid %>/abort">Deny access</a>
+        <form method="post" action="/interaction/<%= uid %>/consent">
+          <button class="kn-btn kn-btn-primary" type="submit">Allow access</button>
+        </form>
+      </div>
+
+      <p class="aegis-note">Allow access only to applications you trust.</p>
     </div>
+
+    <% if (clientLogo) { %>
+      <p class="kn-auth-foot">Secured by Aegis</p>
+    <% } %>
   </main>
 </body>
 </html>

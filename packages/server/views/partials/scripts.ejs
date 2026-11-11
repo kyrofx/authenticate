@@ -5,6 +5,7 @@
     var toggles = document.querySelectorAll('[data-toggle-password]');
     Array.prototype.forEach.call(toggles, function (btn) {
       var input = document.getElementById(btn.getAttribute('data-toggle-password'));
+      var use = btn.querySelector('use');
       if (!input) return;
       btn.addEventListener('click', function () {
         var show = input.type === 'password';
@@ -12,6 +13,7 @@
         btn.setAttribute('aria-pressed', show ? 'true' : 'false');
         btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
         btn.setAttribute('title', show ? 'Hide password' : 'Show password');
+        if (use) use.setAttribute('href', '/static/kyronet/icons.svg#i-' + (show ? 'eye-off' : 'eye'));
       });
     });
   })();

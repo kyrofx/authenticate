@@ -1,22 +1,18 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { KeyRound, Shield, CircleCheck } from 'lucide-react';
+import { CircleCheck } from 'lucide-react';
 import {
   Alert,
-  Badge,
   Button,
   Input,
   PasswordInput,
-  Card,
-  CardTitle,
-  CardDescription,
-  CardContent,
   CopyButton,
   CopyField,
-  IconTile,
   Modal,
   PageHeader,
-  SecretPanel,
+  Secret,
+  Section,
+  Status,
   toast,
 } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -47,7 +43,7 @@ export function SecurityPage() {
       setNewPassword('');
       setConfirmPassword('');
       setError('');
-      toast.success('Password changed');
+      toast.success('Password changed.');
     },
     onError: (err) => {
       setError(getErrorMessage(err, 'Failed to change password'));
@@ -62,7 +58,7 @@ export function SecurityPage() {
       setShow2FAModal(true);
     },
     onError: (err) => {
-      toast.error('Could not start two-factor setup', { description: getErrorMessage(err, 'Try again.') });
+      toast.error('Two-factor setup did not start.', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
@@ -86,7 +82,7 @@ export function SecurityPage() {
       setShow2FAModal(false);
       setTotpCode('');
       checkAuth();
-      toast.success('Two-factor authentication disabled');
+      toast.success('Two-factor authentication disabled.');
     },
     onError: (err) => {
       setError(getErrorMessage(err, 'Invalid code'));
@@ -109,22 +105,11 @@ export function SecurityPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Security" description="Manage your account security" />
+      <PageHeader title="Security" />
 
-      <Card>
-        <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <IconTile>
-              <KeyRound />
-            </IconTile>
-            <div className="min-w-0">
-              <CardTitle>Password</CardTitle>
-              <CardDescription>Change your account password</CardDescription>
-            </div>
-          </div>
+      <div>
+        <Section title="Password" description="Change your account password">
           <Button
-            variant="secondary"
-            className="shrink-0 self-start sm:self-center"
             onClick={() => {
               setError('');
               setConfirmError('');
@@ -133,71 +118,65 @@ export function SecurityPage() {
           >
             Change password
           </Button>
-        </CardContent>
-      </Card>
+        </Section>
 
-      <Card>
-        <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <IconTile>
-              <Shield />
-            </IconTile>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle>Two-factor authentication</CardTitle>
-                {user?.totpEnabled ? (
-                  <Badge variant="success" icon={<CircleCheck />}>
-                    On
-                  </Badge>
-                ) : (
-                  <Badge variant="muted">Off</Badge>
-                )}
-              </div>
-              <CardDescription>
-                {user?.totpEnabled
-                  ? 'Two-factor authentication is enabled'
-                  : 'Add an extra layer of security to your account'}
-              </CardDescription>
-            </div>
+        <Section
+          title="Two-factor authentication"
+          description={
+            user?.totpEnabled
+              ? 'Two-factor authentication is enabled'
+              : 'Add an extra layer of security to your account'
+          }
+        >
+          <div className="flex flex-wrap items-center gap-4">
+            {user?.totpEnabled ? (
+              <>
+                <Status tone="success" icon={<CircleCheck />}>
+                  On
+                </Status>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setError('');
+                    setShow2FAModal(true);
+                  }}
+                >
+                  Disable two-factor authentication
+                </Button>
+              </>
+            ) : (
+              <>
+                <Status tone="off">Off</Status>
+                <Button
+                  onClick={() => {
+                    setError('');
+                    setup2FAMutation.mutate();
+                  }}
+                  isLoading={setup2FAMutation.isPending}
+                  loadingLabel="Starting setup"
+                >
+                  Enable two-factor authentication
+                </Button>
+              </>
+            )}
           </div>
-          {user?.totpEnabled ? (
-            <Button
-              variant="destructive"
-              className="shrink-0 self-start sm:self-center"
-              onClick={() => {
-                setError('');
-                setShow2FAModal(true);
-              }}
-            >
-              Disable 2FA
-            </Button>
-          ) : (
-            <Button
-              className="shrink-0 self-start sm:self-center"
-              onClick={() => {
-                setError('');
-                setup2FAMutation.mutate();
-              }}
-              isLoading={setup2FAMutation.isPending}
-            >
-              Enable 2FA
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+        </Section>
+      </div>
 
       <Modal
         isOpen={showPasswordModal}
         onClose={closePasswordModal}
         title="Change password"
-        description="Enter your current password, then choose a new one."
-        size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={closePasswordModal}>
-              Cancel
-            </Button>
-            <Button type="submit" form="change-password-form" isLoading={changePasswordMutation.isPending}>
+            <Button onClick={closePasswordModal}>Cancel</Button>
+            <Button
+              type="submit"
+              form="change-password-form"
+              variant="solid"
+              isLoading={changePasswordMutation.isPending}
+              loadingLabel="Changing password"
+            >
               Change password
             </Button>
           </>
@@ -215,9 +194,9 @@ export function SecurityPage() {
             setError('');
             changePasswordMutation.mutate();
           }}
-          className="space-y-4"
+          className="grid gap-4"
         >
-          {error && <Alert variant="error" title={error} />}
+          {error && <Alert variant="danger">{error}</Alert>}
           {/* Lets password managers attach the new password to the right account. */}
           <input type="text" name="username" autoComplete="username" value={user?.email || ''} readOnly hidden />
           <PasswordInput
@@ -227,7 +206,6 @@ export function SecurityPage() {
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             required
-            requiredMark={false}
             autoFocus
           />
           <PasswordInput
@@ -240,7 +218,6 @@ export function SecurityPage() {
               if (confirmError && e.target.value === confirmPassword) setConfirmError('');
             }}
             required
-            requiredMark={false}
             minLength={8}
             hint="At least 8 characters."
           />
@@ -255,7 +232,6 @@ export function SecurityPage() {
             }}
             error={confirmError || undefined}
             required
-            requiredMark={false}
           />
         </form>
       </Modal>
@@ -266,22 +242,20 @@ export function SecurityPage() {
         title={user?.totpEnabled ? 'Disable two-factor authentication' : 'Enable two-factor authentication'}
         description={
           user?.totpEnabled
-            ? 'Enter a code from your authenticator app to confirm. Your account will be protected by your password only.'
+            ? 'Enter a code from your authenticator app. After this, only your password protects the account.'
             : 'Scan the QR code with an authenticator app, then enter the 6-digit code it shows.'
         }
-        size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={close2FAModal}>
-              Cancel
-            </Button>
+            <Button onClick={close2FAModal}>Cancel</Button>
             <Button
               type="submit"
               form="two-factor-form"
               isLoading={twoFactorPending}
-              variant={user?.totpEnabled ? 'destructive-solid' : 'primary'}
+              loadingLabel={user?.totpEnabled ? 'Disabling' : 'Enabling'}
+              variant={user?.totpEnabled ? 'danger' : 'solid'}
             >
-              {user?.totpEnabled ? 'Disable' : 'Enable'}
+              {user?.totpEnabled ? 'Disable two-factor' : 'Enable two-factor'}
             </Button>
           </>
         }
@@ -297,16 +271,19 @@ export function SecurityPage() {
               enable2FAMutation.mutate();
             }
           }}
-          className="space-y-4"
+          className="grid gap-4"
         >
-          {error && <Alert variant="error" title={error} />}
+          {error && <Alert variant="danger">{error}</Alert>}
 
           {!user?.totpEnabled && totpQrCode && (
             <>
-              <div className="flex justify-center rounded-lg border border-border bg-white p-4">
-                <img src={totpQrCode} alt="QR code for your authenticator app" className="h-44 w-44" />
-              </div>
-              <CopyField label="Or enter this code manually:" value={totpSecret} copyLabel="setup key" />
+              {/* A QR code needs its own light ground to scan; the image carries it. */}
+              <img
+                src={totpQrCode}
+                alt="QR code for your authenticator app"
+                className="h-[176px] w-[176px] justify-self-center rounded-lg border"
+              />
+              <CopyField label="Or enter this code manually:" value={totpSecret} copyLabel="setup key" wrap />
             </>
           )}
 
@@ -317,12 +294,12 @@ export function SecurityPage() {
             value={totpCode}
             onChange={(e) => setTotpCode(e.target.value)}
             placeholder="000000"
-            className="h-11 text-center font-mono text-base tracking-[0.3em] placeholder:tracking-[0.3em]"
+            controlSize="lg"
+            className="code-input"
             maxLength={6}
             inputMode="numeric"
             autoComplete="one-time-code"
             required
-            requiredMark={false}
             autoFocus
           />
         </form>
@@ -331,25 +308,30 @@ export function SecurityPage() {
       <Modal
         isOpen={showRecoveryModal}
         onClose={() => setShowRecoveryModal(false)}
-        closeOnBackdrop={false}
+        dismissible={false}
         title="Recovery codes"
-        description="Two-factor authentication is on. Keep these codes for the day you cannot reach your authenticator."
-        size="sm"
-        footer={<Button onClick={() => setShowRecoveryModal(false)}>I've saved these codes</Button>}
+        description="Two-factor authentication is on."
+        footer={
+          <Button variant="solid" onClick={() => setShowRecoveryModal(false)}>
+            I have saved them
+          </Button>
+        }
       >
-        <SecretPanel
-          title="These codes are shown once"
-          message="Save these codes in a safe place. You can use them to access your account if you lose your authenticator."
-        >
-          <ul className="code-well grid grid-cols-1 gap-x-6 gap-y-1.5 p-3.5 text-sm sm:grid-cols-2" aria-label="Recovery codes">
+        <Secret message="These codes are shown once. Save these codes in a safe place. You can use them to access your account if you lose your authenticator.">
+          <ul
+            className="code-block grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2"
+            aria-label="Recovery codes"
+          >
             {recoveryCodes.map((code, i) => (
-              <li key={i} className="select-all font-mono text-fg">
+              <li key={i} className="select-all">
                 {code}
               </li>
             ))}
           </ul>
-          <CopyButton value={recoveryCodes.join('\n')} label="all codes" showLabel />
-        </SecretPanel>
+          <div>
+            <CopyButton value={recoveryCodes.join('\n')} label="all codes" showLabel />
+          </div>
+        </Secret>
       </Modal>
     </div>
   );

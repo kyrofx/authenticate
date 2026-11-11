@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { TriangleAlert, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './Button';
 
@@ -33,24 +32,27 @@ function unlockScroll() {
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
-  title?: ReactNode;
+  title: ReactNode;
+  /** First paragraph of the body: the consequence, or what the dialog is for. */
   description?: ReactNode;
   children?: ReactNode;
-  /** Pinned below the scrolling body; use for the action row. */
-  footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
-  /** Set false for dialogs that hold a one-time value, so a stray click cannot lose it. */
-  closeOnBackdrop?: boolean;
+  /** Pinned below the scrolling body. Every dialog closes from a button here. */
+  footer: ReactNode;
+  /** 480px by default; lg (640px) for the client configuration forms. */
+  size?: 'md' | 'lg';
+  /**
+   * Set false for the shown-once secret dialog: it does not close on a scrim
+   * click or Escape, only from its one button.
+   */
+  dismissible?: boolean;
   role?: 'dialog' | 'alertdialog';
   className?: string;
 }
 
-const sizes = {
-  sm: 'sm:max-w-md',
-  md: 'sm:max-w-lg',
-  lg: 'sm:max-w-2xl',
-};
-
+/*
+ * kn-dialog over kn-scrim: bg-raised with a border-strong edge, over the page
+ * colour at 70%. No elevation and no blur. A bottom sheet below 640px.
+ */
 export function Modal({
   isOpen,
   onClose,
@@ -59,7 +61,7 @@ export function Modal({
   children,
   footer,
   size = 'md',
-  closeOnBackdrop = true,
+  dismissible = true,
   role = 'dialog',
   className,
 }: ModalProps) {
@@ -67,7 +69,9 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const backdropPressed = useRef(false);
+  const dismissibleRef = useRef(dismissible);
+  dismissibleRef.current = dismissible;
+  const scrimPressed = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -76,13 +80,14 @@ export function Modal({
     openStack.push(id);
     lockScroll();
 
-    // Move focus inside: an element marked autofocus wins, then the first
-    // field, then the panel itself.
+    // Move focus inside: an element marked data-autofocus wins, then the first
+    // field, then the first control, and only then the panel itself.
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) {
       const preferred =
         panel.querySelector<HTMLElement>('[data-autofocus]') ||
-        panel.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])');
+        panel.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])') ||
+        panel.querySelector<HTMLElement>(FOCUSABLE);
       (preferred || panel).focus({ preventScroll: true });
     }
 
@@ -91,7 +96,7 @@ export function Modal({
 
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onCloseRef.current();
+        if (dismissibleRef.current) onCloseRef.current();
         return;
       }
 
@@ -138,60 +143,43 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      className="fixed inset-0 z-40 grid animate-fade place-items-center bg-scrim p-4 max-sm:items-end max-sm:justify-items-stretch max-sm:p-0"
       onMouseDown={(e) => {
-        backdropPressed.current = e.target === e.currentTarget;
+        scrimPressed.current = e.target === e.currentTarget;
       }}
       onMouseUp={(e) => {
-        if (closeOnBackdrop && backdropPressed.current && e.target === e.currentTarget) onClose();
-        backdropPressed.current = false;
+        if (dismissible && scrimPressed.current && e.target === e.currentTarget) onClose();
+        scrimPressed.current = false;
       }}
     >
-      <div className="pointer-events-none fixed inset-0 animate-fade-in bg-bg-overlay" aria-hidden="true" />
       <div
         ref={panelRef}
         role={role}
         aria-modal="true"
-        aria-labelledby={title ? `${id}-title` : undefined}
+        aria-labelledby={`${id}-title`}
         aria-describedby={description ? `${id}-desc` : undefined}
         tabIndex={-1}
         className={cn(
-          'relative flex max-h-[92dvh] w-full flex-col border border-border bg-bg-elevated shadow-lg outline-none animate-pop-in',
-          'rounded-t-xl sm:max-h-[min(88dvh,54rem)] sm:rounded-xl',
-          sizes[size],
+          'surface-raised flex max-h-full w-full animate-enter flex-col overflow-hidden rounded-lg border border-border-strong bg-bg-raised',
+          'max-sm:max-h-[90%] max-sm:max-w-none max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0',
+          size === 'lg' ? 'max-w-dialog-lg' : 'max-w-dialog',
           className
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 px-5 pb-4 pt-5">
-          <div className="min-w-0">
-            {title && (
-              <h2 id={`${id}-title`} className="text-2xl leading-tight text-fg">
-                {title}
-              </h2>
-            )}
-            {description && (
-              <p id={`${id}-desc`} className="mt-1.5 text-sm text-fg-muted">
-                {description}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="-mr-1.5 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-bg-subtle hover:text-fg"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+        <div className="shrink-0 border-b px-6 py-4">
+          <h2 id={`${id}-title`} className="text-h3">
+            {title}
+          </h2>
         </div>
-        {children !== undefined && children !== null && (
-          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 pb-5">{children}</div>
-        )}
-        {footer && (
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border-muted px-5 py-4 sm:flex-row sm:items-center sm:justify-end">
-            {footer}
+        {(description || children) && (
+          <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-6 py-4">
+            {description && <p id={`${id}-desc`}>{description}</p>}
+            {children}
           </div>
         )}
+        <div className="flex shrink-0 justify-end gap-2 border-t px-6 py-3 max-sm:flex-col-reverse max-sm:[&>button]:w-full">
+          {footer}
+        </div>
       </div>
     </div>,
     document.body
@@ -206,15 +194,21 @@ export interface ConfirmDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  /** Names the action and the object: "Delete API key 'Directory sync'". */
   title: ReactNode;
-  /** What will happen, in one or two sentences. */
-  description?: ReactNode;
+  /** The consequence, in one sentence. Irreversible actions end with "This cannot be undone." */
+  description: ReactNode;
+  /** The verb with its object: "Delete key". */
   confirmLabel: string;
-  cancelLabel?: string;
-  /** Destructive confirms get the red button and a warning mark. */
-  destructive?: boolean;
+  /** The same in the present participle, shown while the request is in flight: "Deleting key". */
+  confirmingLabel: string;
+  /**
+   * neutral       not destructive (solid)
+   * danger        destructive but it can be undone (rose label on the outlined button)
+   * irreversible  cannot be undone: the one place the solid danger button is allowed
+   */
+  tone?: 'neutral' | 'danger' | 'irreversible';
   isLoading?: boolean;
-  children?: ReactNode;
 }
 
 export function ConfirmDialog({
@@ -224,37 +218,33 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = 'Cancel',
-  destructive,
+  confirmingLabel,
+  tone = 'neutral',
   isLoading,
-  children,
 }: ConfirmDialogProps) {
   return (
     <Modal
       isOpen={isOpen}
       onClose={isLoading ? () => {} : onClose}
       role="alertdialog"
-      size="sm"
-      title={
-        <span className="flex items-center gap-2.5">
-          {destructive && <TriangleAlert className="h-5 w-5 shrink-0 text-error" aria-hidden="true" />}
-          {title}
-        </span>
-      }
+      title={title}
       description={description}
       footer={
         <>
           {/* Cancel takes initial focus so Enter never confirms by accident. */}
-          <Button variant="secondary" onClick={onClose} disabled={isLoading} data-autofocus>
-            {cancelLabel}
+          <Button onClick={onClose} disabled={isLoading} data-autofocus>
+            Cancel
           </Button>
-          <Button variant={destructive ? 'destructive-solid' : 'primary'} onClick={onConfirm} isLoading={isLoading}>
+          <Button
+            variant={tone === 'irreversible' ? 'danger-solid' : tone === 'danger' ? 'danger' : 'solid'}
+            onClick={onConfirm}
+            isLoading={Boolean(isLoading)}
+            loadingLabel={confirmingLabel}
+          >
             {confirmLabel}
           </Button>
         </>
       }
-    >
-      {children}
-    </Modal>
+    />
   );
 }

@@ -1,5 +1,18 @@
 import { type ClassValue, clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+// The KyroNET text styles are named font sizes (text-h1 ... text-small). Tell
+// tailwind-merge so it does not mistake them for text colours and drop one of
+// `text-small text-text-muted` when both are passed.
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      'font-size': [
+        { text: ['h1', 'h1-sm', 'h2', 'h3', 'lead', 'body', 'small', 'label', 'data', 'code', 'code-input'] },
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

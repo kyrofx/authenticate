@@ -1,27 +1,22 @@
 import { useState, useRef, useMemo } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Mail, CircleCheck, CircleAlert, Camera, Trash2, Pencil } from 'lucide-react';
+import { CircleCheck, CircleAlert } from 'lucide-react';
 import {
   Alert,
   Avatar,
-  Badge,
   Button,
   Input,
   Select,
   Textarea,
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
   ConfirmDialog,
   PageHeader,
+  Section,
+  Status,
   toast,
 } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { formatDateTime, getErrorMessage } from '@/lib/utils';
+import { cn, formatDateTime, getErrorMessage } from '@/lib/utils';
 
 const LOCALE_OPTIONS = [
   { value: 'en-US', label: 'English (US)' },
@@ -110,7 +105,7 @@ export function PortalPage() {
     onSuccess: () => {
       setEditing(false);
       setError('');
-      toast.success('Profile updated');
+      toast.success('Profile updated.');
       checkAuth();
     },
     onError: (err) => {
@@ -121,10 +116,10 @@ export function PortalPage() {
   const resendVerificationMutation = useMutation({
     mutationFn: () => api.auth.resendVerification(),
     onSuccess: () => {
-      toast.success('Verification email sent', { description: `Check the inbox for ${user?.email}.` });
+      toast.success(`Verification email sent to ${user?.email}.`);
     },
     onError: (err) => {
-      toast.error('Failed to send verification email', { description: getErrorMessage(err, 'Try again in a moment.') });
+      toast.error('The verification email was not sent.', { description: getErrorMessage(err, 'Try again in a moment.') });
     },
   });
 
@@ -132,10 +127,10 @@ export function PortalPage() {
     mutationFn: (file: File) => api.auth.uploadAvatar(file),
     onSuccess: () => {
       checkAuth();
-      toast.success('Avatar updated');
+      toast.success('Photo updated.');
     },
     onError: (err) => {
-      toast.error('Failed to upload avatar', { description: getErrorMessage(err, 'Use a JPEG, PNG, GIF or WebP image.') });
+      toast.error('The photo was not uploaded.', { description: getErrorMessage(err, 'Use a JPEG, PNG, GIF or WebP image.') });
     },
   });
 
@@ -144,11 +139,11 @@ export function PortalPage() {
     onSuccess: () => {
       checkAuth();
       setConfirmRemoveAvatar(false);
-      toast.success('Avatar removed');
+      toast.success('Photo removed.');
     },
     onError: (err) => {
       setConfirmRemoveAvatar(false);
-      toast.error('Failed to remove avatar', { description: getErrorMessage(err, 'Try again.') });
+      toast.error('The photo was not removed.', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
@@ -162,97 +157,78 @@ export function PortalPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Profile" description="Manage your account information" />
+      <PageHeader title="Profile" />
 
-      <Card>
-        <CardContent className="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <Avatar src={user?.avatarUrl} name={user?.email} size="xl" />
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-2xl leading-tight">{user?.displayName || user?.email}</h2>
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-fg-muted">
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{user?.email}</span>
-              </span>
-              {user?.emailVerified ? (
-                <Badge variant="success" icon={<CircleCheck />}>
-                  Verified
-                </Badge>
-              ) : (
-                <Badge variant="warning" icon={<CircleAlert />}>
-                  Unverified
-                </Badge>
-              )}
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp"
-                onChange={handleAvatarChange}
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Camera />}
-                onClick={() => fileInputRef.current?.click()}
-                isLoading={uploadAvatarMutation.isPending}
-              >
-                {user?.avatarUrl ? 'Change photo' : 'Upload photo'}
-              </Button>
-              {user?.avatarUrl && (
-                <Button variant="ghost" size="sm" icon={<Trash2 />} onClick={() => setConfirmRemoveAvatar(true)}>
-                  Remove photo
-                </Button>
-              )}
-            </div>
-          </div>
-        </CardContent>
-        <CardFooter className="flex-wrap gap-x-6 gap-y-1 text-xs text-fg-muted">
-          {user?.createdAt && (
-            <span>Joined {formatDateTime(user.createdAt)}</span>
-          )}
-          {user?.lastLoginAt && (
-            <span>Last login {formatDateTime(user.lastLoginAt)}</span>
-          )}
-        </CardFooter>
-      </Card>
+      <div className="flex flex-wrap items-center gap-4">
+        <Avatar src={user?.avatarUrl} name={user?.email} size="xl" />
+        <div className="grid min-w-0 gap-1">
+          <h2 className="truncate text-h2">{user?.displayName || user?.email}</h2>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-text-muted">
+            <span className="truncate">{user?.email}</span>
+            {user?.emailVerified ? (
+              <Status tone="success" icon={<CircleCheck />}>
+                Verified
+              </Status>
+            ) : (
+              <Status tone="warning" icon={<CircleAlert />}>
+                Unverified
+              </Status>
+            )}
+          </p>
+          <p className="type-data flex flex-wrap gap-x-4 text-text-muted">
+            {user?.createdAt && <span>Joined {formatDateTime(user.createdAt)}</span>}
+            {user?.lastLoginAt && <span>Last login {formatDateTime(user.lastLoginAt)}</span>}
+          </p>
+        </div>
+      </div>
 
       {user && !user.emailVerified && (
         <Alert
           variant="warning"
-          title="Verify your email address"
+          className="max-w-measure"
           action={
             <Button
-              variant="secondary"
               size="sm"
               onClick={() => resendVerificationMutation.mutate()}
               isLoading={resendVerificationMutation.isPending}
+              loadingLabel="Sending"
             >
-              Resend email
+              Resend verification email
             </Button>
           }
         >
-          Open the verification link emailed to {user.email}. If it has not arrived, send a new one.
+          Your email address is not verified. Open the verification link emailed to {user.email}.
         </Alert>
       )}
 
-      <Card>
-        <CardHeader className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle>Personal information</CardTitle>
-            <CardDescription>Update your profile details</CardDescription>
-          </div>
-          {!editing && (
-            <Button variant="secondary" size="sm" icon={<Pencil />} onClick={() => setEditing(true)}>
-              Edit
+      <div>
+        <Section title="Photo" description="JPEG, PNG, GIF or WebP.">
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              onChange={handleAvatarChange}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+            <Button
+              onClick={() => fileInputRef.current?.click()}
+              isLoading={uploadAvatarMutation.isPending}
+              loadingLabel="Uploading"
+            >
+              {user?.avatarUrl ? 'Change photo' : 'Upload photo'}
             </Button>
-          )}
-        </CardHeader>
-        <CardContent>
+            {user?.avatarUrl && (
+              <Button variant="danger" onClick={() => setConfirmRemoveAvatar(true)}>
+                Remove photo
+              </Button>
+            )}
+          </div>
+        </Section>
+
+        <Section title="Personal information" description="Update your profile details">
           {editing ? (
             <form
               onSubmit={(e) => {
@@ -260,9 +236,9 @@ export function PortalPage() {
                 setError('');
                 updateProfileMutation.mutate();
               }}
-              className="space-y-4"
+              className="grid gap-4"
             >
-              {error && <Alert variant="error" title={error} />}
+              {error && <Alert variant="danger">{error}</Alert>}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
                   label="Username"
@@ -342,65 +318,68 @@ export function PortalPage() {
                   </optgroup>
                 ))}
               </Select>
-              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+              <div className="flex justify-end gap-2 max-sm:flex-col-reverse">
                 <Button
-                  variant="secondary"
                   onClick={() => {
                     setEditing(false);
                     setError('');
                     resetForm();
                   }}
                 >
-                  Cancel
+                  Discard changes
                 </Button>
-                <Button type="submit" isLoading={updateProfileMutation.isPending}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  isLoading={updateProfileMutation.isPending}
+                  loadingLabel="Saving"
+                >
                   Save changes
                 </Button>
               </div>
             </form>
           ) : (
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-              <ProfileField label="Username" value={user?.username} />
-              <ProfileField label="Display name" value={user?.displayName} />
-              <ProfileField label="First name" value={user?.firstName} />
-              <ProfileField label="Last name" value={user?.lastName} />
-              <ProfileField label="Bio" value={user?.bio} className="sm:col-span-2" />
-              <ProfileField label="Phone" value={user?.phone} />
-              <ProfileField label="Locale" value={user?.locale} />
-              <ProfileField label="Timezone" value={user?.timezone} />
-            </dl>
+            <div className="grid gap-4">
+              <dl>
+                <ProfileField label="Username" value={user?.username} mono />
+                <ProfileField label="Display name" value={user?.displayName} />
+                <ProfileField label="First name" value={user?.firstName} />
+                <ProfileField label="Last name" value={user?.lastName} />
+                <ProfileField label="Bio" value={user?.bio} />
+                <ProfileField label="Phone" value={user?.phone} mono />
+                <ProfileField label="Locale" value={user?.locale} mono />
+                <ProfileField label="Timezone" value={user?.timezone} mono />
+              </dl>
+              <div>
+                <Button onClick={() => setEditing(true)}>Edit profile</Button>
+              </div>
+            </div>
           )}
-        </CardContent>
-      </Card>
+        </Section>
+      </div>
 
       <ConfirmDialog
         isOpen={confirmRemoveAvatar}
         onClose={() => setConfirmRemoveAvatar(false)}
         onConfirm={() => removeAvatarMutation.mutate()}
-        title="Remove your photo?"
-        description="Your profile will show your initial instead. You can upload a new photo at any time."
+        title="Remove profile photo"
+        description="Your profile shows your initial instead. You can upload a new photo at any time."
         confirmLabel="Remove photo"
-        destructive
+        confirmingLabel="Removing photo"
+        tone="danger"
         isLoading={removeAvatarMutation.isPending}
       />
     </div>
   );
 }
 
-function ProfileField({
-  label,
-  value,
-  className,
-}: {
-  label: string;
-  value: string | null | undefined;
-  className?: string;
-}) {
+/** One row of the read-only profile (kn-list): the label on the left, the value on the right. */
+function ProfileField({ label, value, mono }: { label: string; value: string | null | undefined; mono?: boolean }) {
   return (
-    <div className={className}>
-      <dt className="text-xs font-medium text-fg-subtle">{label}</dt>
-      <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-fg">
-        {value || <span className="text-fg-subtle">Not set</span>}
+    <div className="flex items-baseline justify-between gap-4 border-b py-2 first:border-t">
+      <dt className="shrink-0 text-text-muted">{label}</dt>
+      <dd className={cn('min-w-0 whitespace-pre-wrap break-words text-right', mono && value && 'type-data')}>
+        {value || <span className="text-text-subtle">Not set</span>}
       </dd>
     </div>
   );

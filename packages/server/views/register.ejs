@@ -1,208 +1,139 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>">
 <head>
   <%- include('partials/head') %>
-  <title><%= invite?.title ? invite.title : 'Create account' %></title>
-  <style nonce="<%= cspNonce %>">
-    /* Animated backdrop, drawn from the page's own tokens. */
-    canvas#bg {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 0;
-    }
-
-    /* Keeps the centre calm so the card stays readable over the motion. */
-    .veil {
-      position: fixed;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      background: radial-gradient(ellipse at 50% 50%, var(--bg-base) 0%, var(--bg-base) 18%, transparent 70%);
-    }
-
-    /* Invite landing and form occupy the same spot and cross-fade. */
-    .swap {
-      display: grid;
-      align-items: center;
-      justify-items: center;
-    }
-
-    .swap > .panel {
-      grid-area: 1 / 1;
-      width: 100%;
-      transition: opacity 320ms cubic-bezier(0.2, 0, 0, 1), transform 320ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s;
-    }
-
-    .swap > .panel.is-away {
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      transition-delay: 0s, 0s, 320ms;
-    }
-
-    .swap > .landing.is-away { transform: translateY(-12px); }
-    .swap > .form-panel.is-away { transform: translateY(12px); }
-
-    .form-panel { max-width: 400px; }
-
-    .landing h1 {
-      font-size: clamp(40px, 9vw, 60px);
-      line-height: 1;
-      letter-spacing: -0.02em;
-    }
-
-    .landing .lede {
-      font-size: 16px;
-      line-height: 1.6;
-      margin-top: 16px;
-      max-width: 44ch;
-      white-space: pre-line;
-    }
-
-    .landing .btn { margin-top: 28px; height: 46px; padding: 0 24px; }
-
-    .form-panel h1 { font-size: 30px; }
-
-    .back-row { margin-top: 16px; }
-  </style>
+  <title><%= invite?.title ? invite.title : 'Create account' %> - Aegis</title>
 </head>
 <body>
-  <canvas id="bg" aria-hidden="true"></canvas>
-  <div class="veil" aria-hidden="true"></div>
+  <canvas class="aegis-field" id="bg" aria-hidden="true"></canvas>
+  <div class="aegis-veil" aria-hidden="true"></div>
 
-  <main class="page">
-    <% if (!inviteCode) { %>
-      <!-- Code entry -->
-      <div class="column">
-        <div class="card">
-          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
-          <h1>Enter invite code</h1>
-          <p class="lede">You need an invite code to create an account</p>
+  <% if (!inviteCode) { %>
+    <%# Step 1: invite code %>
+    <main class="kn-auth">
+      <div class="kn-auth-panel">
+        <div class="kn-auth-head">
+          <%- include('partials/logo') %>
+          <h1 class="kn-h2">Create account</h1>
+          <p class="kn-muted">Accounts are by invitation. Enter the invite code you were given.</p>
+        </div>
 
-          <div class="stack">
-            <% if (typeof error !== 'undefined' && error) { %>
-              <div class="alert alert-error" role="alert">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-                <span><%= error %></span>
-              </div>
+        <% if (typeof error !== 'undefined' && error) { %>
+          <div class="kn-alert kn-alert-danger" role="alert">
+            <%- include('partials/icon', { name: 'circle-alert' }) %>
+            <span><%= error %></span>
+          </div>
+        <% } %>
+
+        <form class="kn-auth-form" action="/register" method="get">
+          <div class="kn-field">
+            <label class="kn-field-label" for="invite">Invite code</label>
+            <input
+              class="kn-input kn-input-mono"
+              type="text"
+              id="invite"
+              name="invite"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+              autofocus
+            >
+          </div>
+          <button class="kn-btn kn-btn-primary kn-btn-block" type="submit">Continue</button>
+        </form>
+
+        <hr class="kn-rule">
+        <p class="aegis-note">Already have an account? <a href="/panel/login">Sign in to Aegis</a></p>
+      </div>
+    </main>
+
+  <% } else { %>
+    <main class="kn-auth kn-auth-wide aegis-swap">
+      <%# Invite landing %>
+      <section class="kn-auth-panel aegis-landing" id="landing" aria-labelledby="landingTitle">
+        <%- include('partials/logo') %>
+        <h1 class="kn-h1" id="landingTitle"><%= invite?.title || 'You are invited' %></h1>
+        <% if (invite?.description) { %>
+          <p class="kn-lead"><%= invite.description %></p>
+        <% } else { %>
+          <p class="kn-lead">Create your Aegis account to accept this invite.</p>
+        <% } %>
+        <button class="kn-btn kn-btn-primary kn-btn-lg" type="button" id="acceptBtn">Accept invite</button>
+      </section>
+
+      <%# Step 2: details (hidden until the invite is accepted) %>
+      <section class="kn-auth-panel aegis-form-panel is-away" id="formCard" aria-labelledby="formTitle" aria-hidden="true" inert>
+        <div class="kn-auth-head">
+          <h1 class="kn-h2" id="formTitle">Create account</h1>
+          <p class="kn-muted"><%= invite?.title ? invite.title : 'Enter your details.' %></p>
+        </div>
+
+        <div id="error" class="kn-alert kn-alert-danger is-hidden" role="alert">
+          <%- include('partials/icon', { name: 'circle-alert' }) %>
+          <span id="errorText"></span>
+        </div>
+        <div id="success" class="kn-alert kn-alert-success is-hidden" role="status">
+          <%- include('partials/icon', { name: 'circle-check' }) %>
+          <span id="successText"></span>
+        </div>
+        <a class="kn-btn kn-btn-primary kn-btn-block is-hidden" href="/panel/login" id="signInAction">Sign in to Aegis</a>
+
+        <form class="kn-auth-form" id="registerForm">
+          <input type="hidden" name="inviteCode" value="<%= inviteCode %>">
+
+          <div class="kn-field">
+            <label class="kn-field-label" for="email">Email</label>
+            <input
+              class="kn-input"
+              type="email"
+              id="email"
+              name="email"
+              value="<%= invite?.email || '' %>"
+              required
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              <%= invite?.email ? 'aria-describedby=emailHint' : '' %>
+              <%= invite?.email ? 'readonly' : '' %>
+            >
+            <% if (invite?.email) { %>
+              <p class="kn-help" id="emailHint">This invite is for this email address. You will need to verify it before you can sign in.</p>
             <% } %>
-
-            <form action="/register" method="get" class="stack-form">
-              <div class="field">
-                <label for="invite">Invite code</label>
-                <input
-                  class="input mono"
-                  type="text"
-                  id="invite"
-                  name="invite"
-                  placeholder="Paste your invite code"
-                  autocomplete="off"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  required
-                  autofocus
-                >
-              </div>
-              <button type="submit" class="btn btn-primary btn-block">Continue</button>
-            </form>
           </div>
 
-          <div class="card-footer">
-            Already have an account? <a href="/panel/login">Sign in</a>
+          <div class="kn-field">
+            <label class="kn-field-label" for="password">Password</label>
+            <span class="kn-input-wrap">
+              <input
+                class="kn-input"
+                type="password"
+                id="password"
+                name="password"
+                required
+                minlength="8"
+                maxlength="128"
+                autocomplete="new-password"
+                aria-describedby="passwordHint"
+              >
+              <%- include('partials/password-toggle', { target: 'password' }) %>
+            </span>
+            <p class="kn-help" id="passwordHint">8 or more characters with an upper-case letter, a lower-case letter and a digit.</p>
+          </div>
+
+          <button class="kn-btn kn-btn-primary kn-btn-block" type="submit" id="submitBtn">Create account</button>
+        </form>
+
+        <div id="backRow">
+          <hr class="kn-rule">
+          <div class="aegis-links">
+            <button class="kn-btn-link" type="button" id="backBtn">Back to the invite</button>
+            <p class="aegis-note">Already have an account? <a href="/panel/login">Sign in to Aegis</a></p>
           </div>
         </div>
-      </div>
-
-    <% } else { %>
-      <div class="column column-wide swap">
-        <!-- Landing page -->
-        <section class="panel landing card" id="landing" aria-labelledby="landingTitle">
-          <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
-          <h1 id="landingTitle"><%= invite?.title || 'You\'re invited' %></h1>
-          <% if (invite?.description) { %>
-            <p class="lede"><%= invite.description %></p>
-          <% } else { %>
-            <p class="lede">Create your account to get started</p>
-          <% } %>
-          <button type="button" class="btn btn-primary" id="acceptBtn">Accept invite</button>
-        </section>
-
-        <!-- Registration form (hidden initially) -->
-        <section class="panel form-panel card is-away" id="formCard" aria-labelledby="formTitle" aria-hidden="true" inert>
-          <h1 id="formTitle">Create account</h1>
-          <p class="lede">Enter your details to get started</p>
-
-          <div class="stack">
-            <div id="error" class="alert alert-error is-hidden" role="alert">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-              <span id="errorText"></span>
-            </div>
-            <div id="success" class="alert alert-success is-hidden" role="status">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
-              <span id="successText"></span>
-            </div>
-            <a href="/panel/login" class="btn btn-primary btn-block is-hidden" id="signInAction">Go to sign in</a>
-
-            <form id="registerForm" class="stack-form">
-              <input type="hidden" name="inviteCode" value="<%= inviteCode %>">
-
-              <div class="field">
-                <label for="email">Email</label>
-                <input
-                  class="input"
-                  type="email"
-                  id="email"
-                  name="email"
-                  value="<%= invite?.email || '' %>"
-                  placeholder="you@example.com"
-                  required
-                  autocomplete="username"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  <%= invite?.email ? 'aria-describedby=emailHint' : '' %>
-                  <%= invite?.email ? 'readonly' : '' %>
-                >
-                <% if (invite?.email) { %>
-                  <p class="hint" id="emailHint">This invite is for this email address.</p>
-                <% } %>
-              </div>
-
-              <div class="field">
-                <label for="password">Password</label>
-                <div class="input-wrap">
-                  <input
-                    class="input"
-                    type="password"
-                    id="password"
-                    name="password"
-                    placeholder="At least 8 characters"
-                    required
-                    minlength="8"
-                    autocomplete="new-password"
-                    aria-describedby="passwordHint"
-                  >
-                  <%- include('partials/password-toggle', { target: 'password' }) %>
-                </div>
-                <p class="hint" id="passwordHint">Use at least 8 characters.</p>
-              </div>
-
-              <button type="submit" class="btn btn-primary btn-block" id="submitBtn">Create account</button>
-            </form>
-
-            <div class="back-row" id="backRow">
-              <button type="button" class="btn-link" id="backBtn">Back</button>
-            </div>
-          </div>
-
-          <div class="card-footer">
-            Already have an account? <a href="/panel/login">Sign in</a>
-          </div>
-        </section>
-      </div>
-    <% } %>
-  </main>
+      </section>
+    </main>
+  <% } %>
 
   <%- include('partials/scripts') %>
   <script nonce="<%= cspNonce %>">
@@ -215,9 +146,9 @@
 
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const styles = getComputedStyle(document.documentElement);
-      const colorBase = styles.getPropertyValue('--bg-base').trim() || '#0c0b0a';
-      const colorLine = styles.getPropertyValue('--border-muted').trim() || '#232120';
-      const colorBar = styles.getPropertyValue('--border-default').trim() || '#302d2a';
+      const colorBase = styles.getPropertyValue('--bg').trim() || '#0a0a0a';
+      const colorLine = styles.getPropertyValue('--border').trim() || '#2a2a2a';
+      const colorBar = styles.getPropertyValue('--bg-selected').trim() || '#262626';
 
       let time = 0;
       let animId = null;
@@ -299,8 +230,9 @@
       }
     })();
 
+
     <% if (inviteCode) { %>
-    // Landing -> Form transition
+    // Landing -> form
     (function() {
       const landing = document.getElementById('landing');
       const formCard = document.getElementById('formCard');
@@ -322,7 +254,7 @@
           var emailInput = document.getElementById('email');
           if (emailInput && !emailInput.readOnly) emailInput.focus();
           else document.getElementById('password').focus();
-        }, 300);
+        }, 120);
       }
 
       function showLanding() {
@@ -330,13 +262,13 @@
         setTimeout(function() {
           setAway(landing, false);
           acceptBtn.focus();
-        }, 300);
+        }, 120);
       }
 
       acceptBtn.addEventListener('click', showForm);
       backBtn.addEventListener('click', showLanding);
 
-      // Registration form handler
+      // Registration
       var form = document.getElementById('registerForm');
       var errorDiv = document.getElementById('error');
       var errorText = document.getElementById('errorText');
@@ -349,8 +281,9 @@
         e.preventDefault();
         errorDiv.classList.add('is-hidden');
         successDiv.classList.add('is-hidden');
+        form.setAttribute('aria-busy', 'true');
         submitBtn.disabled = true;
-        submitBtn.textContent = 'Creating account...';
+        submitBtn.textContent = 'Creating account';
 
         var data = {
           email: form.email.value,
@@ -368,10 +301,11 @@
           var result = await res.json();
 
           if (!res.ok) {
-            throw new Error(result.error || 'Registration failed');
+            var detail = result.details && result.details[0] && result.details[0].message;
+            throw new Error(detail || result.error || 'The account could not be created. Try again.');
           }
 
-          successText.textContent = result.message || 'Account created successfully.';
+          successText.textContent = result.message || 'Account created. Check your inbox to verify your email address.';
           successDiv.classList.remove('is-hidden');
           signInAction.classList.remove('is-hidden');
           form.classList.add('is-hidden');
@@ -380,6 +314,7 @@
         } catch (err) {
           errorText.textContent = err.message;
           errorDiv.classList.remove('is-hidden');
+          form.removeAttribute('aria-busy');
           submitBtn.disabled = false;
           submitBtn.textContent = 'Create account';
         }

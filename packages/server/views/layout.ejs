@@ -1,15 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>">
 <head>
   <%- include('partials/head') %>
   <title><%= typeof title !== 'undefined' ? title : 'Aegis' %></title>
 </head>
 <body>
-  <div class="rings" aria-hidden="true"></div>
-  <main class="page">
-    <div class="column">
-      <%- body %>
-    </div>
+  <div class="kn-rings" aria-hidden="true"></div>
+  <main class="kn-auth">
+    <%- body %>
   </main>
 </body>
 </html>

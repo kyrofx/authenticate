@@ -1,75 +1,95 @@
-import { type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes, forwardRef } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from './Button';
 import { Skeleton } from './Feedback';
 
-/**
- * Tables scroll horizontally inside their own container, so a wide table
- * never pushes the page sideways on a phone.
+/*
+ * kn-table: 36px rows divided by hairlines, a raised header row in the label
+ * style, no zebra. The wrapper scrolls sideways so a wide table never pushes
+ * the page. Borders are separate (spacing 0) rather than collapsed so the
+ * sticky actions column keeps its hairline.
  */
-export const Table = forwardRef<HTMLTableElement, HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
-    <div className="scrollbar-thin w-full overflow-x-auto">
-      <table ref={ref} className={cn('w-full caption-bottom border-collapse text-sm', className)} {...props} />
+export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
+  return (
+    <div className="w-full overflow-x-auto">
+      <table
+        className={cn('w-full border-separate border-spacing-0 text-left [&_tbody_tr:last-child>td]:border-b-0', className)}
+        {...props}
+      />
     </div>
-  )
-);
-Table.displayName = 'Table';
+  );
+}
 
-export const TableHeader = forwardRef<HTMLTableSectionElement, HTMLAttributes<HTMLTableSectionElement>>(
-  ({ className, ...props }, ref) => (
-    <thead ref={ref} className={cn('[&_tr]:border-b [&_tr]:border-border [&_tr:hover]:bg-transparent', className)} {...props} />
-  )
-);
-TableHeader.displayName = 'TableHeader';
+export function TableHeader(props: HTMLAttributes<HTMLTableSectionElement>) {
+  return <thead {...props} />;
+}
 
-export const TableBody = forwardRef<HTMLTableSectionElement, HTMLAttributes<HTMLTableSectionElement>>(
-  ({ className, ...props }, ref) => (
-    <tbody ref={ref} className={cn('[&_tr:last-child]:border-0', className)} {...props} />
-  )
-);
-TableBody.displayName = 'TableBody';
+export function TableBody(props: HTMLAttributes<HTMLTableSectionElement>) {
+  return <tbody {...props} />;
+}
 
-export const TableRow = forwardRef<HTMLTableRowElement, HTMLAttributes<HTMLTableRowElement>>(
-  ({ className, ...props }, ref) => (
-    <tr
-      ref={ref}
-      className={cn('border-b border-border-muted transition-colors duration-fast hover:bg-bg-elevated', className)}
-      {...props}
-    />
-  )
-);
-TableRow.displayName = 'TableRow';
+export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) {
+  return <tr className={cn('[tbody>&:hover>td]:bg-bg-hover', className)} {...props} />;
+}
 
-export const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLTableCellElement>>(
-  ({ className, scope = 'col', ...props }, ref) => (
+interface CellExtras {
+  /** Numeric column: right-aligned. Cells are set in the data style. */
+  numeric?: boolean;
+  /** Row actions column: stays in view at the right edge while the table scrolls sideways. */
+  actions?: boolean;
+}
+
+export function TableHead({
+  className,
+  numeric,
+  actions,
+  scope = 'col',
+  ...props
+}: ThHTMLAttributes<HTMLTableCellElement> & CellExtras) {
+  return (
     <th
-      ref={ref}
       scope={scope}
-      className={cn('h-10 whitespace-nowrap px-4 text-left align-middle text-xs font-medium text-fg-subtle', className)}
+      className={cn(
+        'type-label h-row whitespace-nowrap border-b bg-bg-raised px-3',
+        numeric && 'text-right',
+        actions && 'sticky right-0',
+        className
+      )}
       {...props}
     />
-  )
-);
-TableHead.displayName = 'TableHead';
+  );
+}
 
-export const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLTableCellElement>>(
-  ({ className, ...props }, ref) => (
-    <td ref={ref} className={cn('px-4 py-3 align-middle', className)} {...props} />
-  )
-);
-TableCell.displayName = 'TableCell';
+export function TableCell({
+  className,
+  numeric,
+  actions,
+  ...props
+}: TdHTMLAttributes<HTMLTableCellElement> & CellExtras) {
+  return (
+    <td
+      className={cn(
+        'h-row whitespace-nowrap border-b px-3',
+        numeric && 'type-data text-right',
+        actions && 'sticky right-0 bg-bg text-right',
+        className
+      )}
+      {...props}
+    />
+  );
+}
 
-/** Placeholder rows shown while a table's first page is loading. */
-export function TableSkeleton({ columns, rows = 6 }: { columns: number; rows?: number }) {
+/** Static skeleton rows sized like the cells they stand in for. Mark the region aria-busy. */
+export function TableSkeleton({ columns, rows = 5 }: { columns: number; rows?: number }) {
+  const widths = ['w-3/4', 'w-1/2', 'w-1/2', 'w-1/4'];
+
   return (
     <>
       {Array.from({ length: rows }).map((_, r) => (
-        <tr key={r} className="border-b border-border-muted last:border-0" aria-hidden="true">
+        <tr key={r} aria-hidden="true">
           {Array.from({ length: columns }).map((_, c) => (
-            <td key={c} className="px-4 py-3.5">
-              <Skeleton className="h-4" style={{ width: `${c === 0 ? 70 : 35 + ((r * 7 + c * 13) % 40)}%` }} />
+            <td key={c} className="h-row border-b px-3">
+              <Skeleton className={widths[(r + c * 3) % widths.length]} />
             </td>
           ))}
         </tr>
@@ -78,64 +98,50 @@ export function TableSkeleton({ columns, rows = 6 }: { columns: number; rows?: n
   );
 }
 
-/** A full-width cell for empty and error states inside a table body. */
-export function TableMessage({ columns, children }: { columns: number; children: React.ReactNode }) {
+/** A full-width cell for the empty and failed states of a table body. */
+export function TableMessage({ columns, children }: { columns: number; children: ReactNode }) {
   return (
     <tr>
-      <td colSpan={columns} className="px-4">
-        {children}
-      </td>
+      <td colSpan={columns}>{children}</td>
     </tr>
   );
 }
 
 export interface PaginationProps {
+  /** Zero-based page index. */
   page: number;
-  totalPages: number;
-  total?: number;
-  noun?: string;
+  pageSize: number;
+  total: number;
   onPageChange: (page: number) => void;
   className?: string;
 }
 
-export function Pagination({ page, totalPages, total, noun = 'results', onPageChange, className }: PaginationProps) {
+/** kn-pagination: the range on the left, Previous and Next on the right. */
+export function Pagination({ page, pageSize, total, onPageChange, className }: PaginationProps) {
+  const totalPages = Math.ceil(total / pageSize);
   if (totalPages <= 1) return null;
+
+  const first = page * pageSize + 1;
+  const last = Math.min(total, (page + 1) * pageSize);
 
   return (
     <nav
       aria-label="Pagination"
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-3 border-t border-border-muted px-4 py-3',
-        className
-      )}
+      className={cn('flex min-h-12 items-center justify-between gap-4 border-t px-3', className)}
     >
-      <p className="tabular text-xs text-fg-muted" aria-live="polite">
-        Page {page + 1} of {totalPages}
-        {total !== undefined && (
-          <span className="text-fg-subtle">
-            {' '}
-            ({total} {noun})
-          </span>
-        )}
+      <p className="type-data text-text-muted" aria-live="polite">
+        {first.toLocaleString('en-US')}–{last.toLocaleString('en-US')} of {total.toLocaleString('en-US')}
       </p>
       <div className="flex gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<ChevronLeft />}
-          onClick={() => onPageChange(Math.max(0, page - 1))}
-          disabled={page === 0}
-        >
+        <Button size="sm" onClick={() => onPageChange(Math.max(0, page - 1))} disabled={page === 0}>
           Previous
         </Button>
         <Button
-          variant="secondary"
           size="sm"
           onClick={() => onPageChange(Math.min(totalPages - 1, page + 1))}
           disabled={page >= totalPages - 1}
         >
           Next
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </div>
     </nav>

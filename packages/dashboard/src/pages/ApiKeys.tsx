@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, Ban, KeyRound, CircleCheck, CircleX, CircleSlash } from 'lucide-react';
+import { Trash2, Ban, CircleCheck, CircleX, CircleSlash } from 'lucide-react';
 import {
   Alert,
   Button,
   IconButton,
   Input,
   Checkbox,
-  Card,
-  CardHeader,
-  CardContent,
+  Panel,
+  PanelHead,
+  PanelTitle,
   Table,
   TableHeader,
   TableBody,
@@ -20,10 +20,11 @@ import {
   TableMessage,
   Pagination,
   Badge,
+  Status,
   Modal,
   ConfirmDialog,
   CopyField,
-  SecretPanel,
+  Secret,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -77,7 +78,7 @@ export function ApiKeysPage() {
         setNewKey(apiKey.key);
         setShowKeyModal(true);
       } else {
-        toast.success('API key created');
+        toast.success('API key created.');
       }
     },
   });
@@ -87,11 +88,11 @@ export function ApiKeysPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['apiKeys'] });
       setKeyToDisable(null);
-      toast.success('API key disabled');
+      toast.success('API key disabled.');
     },
     onError: (err) => {
       setKeyToDisable(null);
-      toast.error('Could not disable the API key', { description: getErrorMessage(err, 'Try again.') });
+      toast.error('The API key was not disabled.', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
@@ -101,24 +102,22 @@ export function ApiKeysPage() {
       queryClient.invalidateQueries({ queryKey: ['apiKeys'] });
       setShowDeleteModal(false);
       setSelectedApiKey(null);
-      toast.success('API key deleted');
+      toast.success('API key deleted.');
     },
     onError: (err) => {
       setShowDeleteModal(false);
-      toast.error('Could not delete the API key', { description: getErrorMessage(err, 'Try again.') });
+      toast.error('The API key was not deleted.', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
   const apiKeys = data?.apiKeys || [];
   const total = data?.total || 0;
-  const totalPages = Math.ceil(total / 20);
-
   const getKeyStatus = (apiKey: ApiKey) => {
-    if (apiKey.isDisabled) return { label: 'Disabled', variant: 'error' as const, icon: <CircleSlash /> };
+    if (apiKey.isDisabled) return { label: 'Disabled', tone: 'danger' as const, icon: <CircleSlash /> };
     if (apiKey.expiresAt && apiKey.expiresAt * 1000 < Date.now()) {
-      return { label: 'Expired', variant: 'error' as const, icon: <CircleX /> };
+      return { label: 'Expired', tone: 'danger' as const, icon: <CircleX /> };
     }
-    return { label: 'Active', variant: 'success' as const, icon: <CircleCheck /> };
+    return { label: 'Active', tone: 'success' as const, icon: <CircleCheck /> };
   };
 
   const openCreate = () => {
@@ -135,129 +134,117 @@ export function ApiKeysPage() {
     <div className="space-y-6">
       <PageHeader
         title="API keys"
-        description={
-          isLoading
-            ? 'Keys for server-side access to the public API.'
-            : `${total} ${total === 1 ? 'API key' : 'API keys'} for server-side access to the public API.`
-        }
         actions={
-          <Button icon={<Plus />} onClick={openCreate}>
+          <Button variant="primary" onClick={openCreate}>
             Create API key
           </Button>
         }
       />
 
-      <Card>
-        <CardHeader>
-          <p className="max-w-prose text-sm text-fg-muted">
-            API keys allow external applications to access user data via the public API.
-            Keys are shown only once when created - store them securely.
-          </p>
-        </CardHeader>
-        <CardContent className="px-0 pb-0 sm:px-0 sm:pb-0">
-          <Table className="min-w-[48rem]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Key prefix</TableHead>
-                <TableHead>Scopes</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Last used</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead className="w-24">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableSkeleton columns={7} />
-              ) : isError ? (
-                <TableMessage columns={7}>
-                  <ErrorState title="API keys did not load" onRetry={() => refetch()} isRetrying={isFetching} />
-                </TableMessage>
-              ) : apiKeys.length === 0 ? (
-                <TableMessage columns={7}>
-                  <EmptyState
-                    icon={<KeyRound />}
-                    title="No API keys yet"
-                    description="Create a key to let a backend service look up users or verify tokens."
-                    action={
-                      <Button icon={<Plus />} onClick={openCreate}>
-                        Create API key
-                      </Button>
-                    }
-                  />
-                </TableMessage>
-              ) : (
-                apiKeys.map((apiKey) => {
-                  const status = getKeyStatus(apiKey);
-                  return (
-                    <TableRow key={apiKey.id}>
-                      <TableCell className="font-medium">{apiKey.name}</TableCell>
-                      <TableCell>
-                        <code className="code-inline">{apiKey.keyPrefix}...</code>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1" title={apiKey.scopes.join(', ')}>
-                          {apiKey.scopes.slice(0, 2).map((scope) => (
-                            <Badge key={scope} variant="muted" className="font-mono">
-                              {scope}
-                            </Badge>
-                          ))}
-                          {apiKey.scopes.length > 2 && (
-                            <Badge variant="muted" aria-label={`and ${apiKey.scopes.length - 2} more scopes`}>
-                              +{apiKey.scopes.length - 2}
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={status.variant} icon={status.icon}>
-                          {status.label}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-fg-muted">
-                        {apiKey.lastUsedAt ? formatRelativeTime(apiKey.lastUsedAt) : 'Never'}
-                      </TableCell>
-                      <TableCell
-                        className="whitespace-nowrap text-fg-muted"
-                        title={apiKey.expiresAt ? formatDate(apiKey.expiresAt) : undefined}
-                      >
-                        {apiKey.expiresAt ? formatExpiry(apiKey.expiresAt) : 'Never'}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end gap-0.5">
-                          {!apiKey.isDisabled && status.label === 'Active' && (
-                            <IconButton
-                              size="sm"
-                              label={`Disable ${apiKey.name}`}
-                              icon={<Ban />}
-                              onClick={() => setKeyToDisable(apiKey)}
-                            />
-                          )}
+      <p className="max-w-measure text-text-muted">
+        API keys allow external applications to access user data via the public API.
+        Keys are shown only once when created - store them securely.
+      </p>
+
+      <Panel aria-busy={isLoading || undefined}>
+        <PanelHead>
+          <PanelTitle>Keys</PanelTitle>
+          <span className="type-data text-text-muted" aria-live="polite">
+            {isLoading ? 'Loading' : total.toLocaleString('en-US')}
+          </span>
+        </PanelHead>
+        <Table className="min-w-[800px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Key prefix</TableHead>
+              <TableHead>Scopes</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Last used</TableHead>
+              <TableHead>Expires</TableHead>
+              <TableHead actions>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeleton columns={7} />
+            ) : isError ? (
+              <TableMessage columns={7}>
+                <ErrorState
+                  message="API keys could not be loaded. The server did not respond."
+                  onRetry={() => refetch()}
+                  isRetrying={isFetching}
+                />
+              </TableMessage>
+            ) : apiKeys.length === 0 ? (
+              <TableMessage columns={7}>
+                <EmptyState message="No API keys." action={<Button onClick={openCreate}>Create API key</Button>} />
+              </TableMessage>
+            ) : (
+              apiKeys.map((apiKey) => {
+                const status = getKeyStatus(apiKey);
+                return (
+                  <TableRow key={apiKey.id}>
+                    <TableCell className="font-medium">{apiKey.name}</TableCell>
+                    <TableCell className="type-data">{apiKey.keyPrefix}...</TableCell>
+                    <TableCell>
+                      <span className="flex items-center gap-1" title={apiKey.scopes.join(', ')}>
+                        {apiKey.scopes.slice(0, 2).map((scope) => (
+                          <code key={scope} className="chip">
+                            {scope}
+                          </code>
+                        ))}
+                        {apiKey.scopes.length > 2 && (
+                          <Badge aria-label={`and ${apiKey.scopes.length - 2} more scopes`}>
+                            +{apiKey.scopes.length - 2}
+                          </Badge>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <Status tone={status.tone} icon={status.icon}>{status.label}</Status>
+                    </TableCell>
+                    <TableCell className="type-data text-text-muted">
+                      {apiKey.lastUsedAt ? formatRelativeTime(apiKey.lastUsedAt) : 'Never'}
+                    </TableCell>
+                    <TableCell
+                      className="type-data text-text-muted"
+                      title={apiKey.expiresAt ? formatDate(apiKey.expiresAt) : undefined}
+                    >
+                      {apiKey.expiresAt ? formatExpiry(apiKey.expiresAt) : 'Never'}
+                    </TableCell>
+                    <TableCell actions>
+                      <span className="flex items-center justify-end gap-1">
+                        {!apiKey.isDisabled && status.label === 'Active' && (
                           <IconButton
                             size="sm"
-                            tone="danger"
-                            label={`Delete ${apiKey.name}`}
-                            icon={<Trash2 />}
-                            onClick={() => {
-                              setSelectedApiKey(apiKey);
-                              setShowDeleteModal(true);
-                            }}
+                            label={`Disable ${apiKey.name}`}
+                            icon={<Ban aria-hidden="true" />}
+                            onClick={() => setKeyToDisable(apiKey)}
                           />
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+                        )}
+                        <IconButton
+                          size="sm"
+                          label={`Delete ${apiKey.name}`}
+                          icon={<Trash2 aria-hidden="true" />}
+                          onClick={() => {
+                            setSelectedApiKey(apiKey);
+                            setShowDeleteModal(true);
+                          }}
+                        />
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
 
-          <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
-        </CardContent>
-      </Card>
+        <Pagination page={page} pageSize={20} total={total} onPageChange={setPage} />
+      </Panel>
 
       <Modal
         isOpen={showCreateModal}
@@ -266,13 +253,13 @@ export function ApiKeysPage() {
         description="Generate a new API key for external application access"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowCreateModal(false)}>
-              Cancel
-            </Button>
+            <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>
             <Button
               type="submit"
               form="create-api-key-form"
+              variant="solid"
               isLoading={createMutation.isPending}
+              loadingLabel="Creating API key"
               disabled={!newApiKey.name}
             >
               Create API key
@@ -286,17 +273,17 @@ export function ApiKeysPage() {
             e.preventDefault();
             createMutation.mutate(newApiKey);
           }}
-          className="space-y-5"
+          className="grid gap-4"
         >
           {createMutation.isError && (
-            <Alert variant="error" title="The key was not created">
-              {getErrorMessage(createMutation.error, 'Check the fields and try again.')}
+            <Alert variant="danger">
+              The API key was not created. {getErrorMessage(createMutation.error, 'Check the fields and try again.')}
             </Alert>
           )}
           <Input
             label="Name"
             placeholder="My Application"
-            hint="Shown in this list and in audit logs. Name it after the service that will use it."
+            hint="Shown in this list. Name it after the service that will use it."
             value={newApiKey.name}
             onChange={(e) => setNewApiKey((k) => ({ ...k, name: e.target.value }))}
             autoComplete="off"
@@ -307,40 +294,36 @@ export function ApiKeysPage() {
             type="number"
             min={1}
             max={3650}
-            hint="Between 1 and 3650 days."
+            hint="1 to 3650 days."
             value={newApiKey.expiresInDays}
             onChange={(e) => setNewApiKey((k) => ({ ...k, expiresInDays: parseInt(e.target.value) || 365 }))}
           />
-          <fieldset>
-            <legend className="text-sm font-medium text-fg">Scopes</legend>
-            <p className="mt-0.5 text-xs text-fg-subtle">Grant only what the service needs.</p>
-            <div className="mt-2 space-y-2">
-              {AVAILABLE_SCOPES.map((scope) => (
-                <Checkbox
-                  key={scope.id}
-                  boxed
-                  checked={newApiKey.scopes.includes(scope.id)}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setNewApiKey((k) => ({ ...k, scopes: [...k.scopes, scope.id] }));
-                    } else {
-                      setNewApiKey((k) => ({ ...k, scopes: k.scopes.filter((s) => s !== scope.id) }));
-                    }
-                  }}
-                  label={
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      {scope.label}
-                      <code className="font-mono text-xs text-fg-subtle">{scope.id}</code>
-                    </span>
+          <fieldset className="grid gap-2">
+            <legend className="type-field-label mb-2">Scopes</legend>
+            {AVAILABLE_SCOPES.map((scope) => (
+              <Checkbox
+                key={scope.id}
+                checked={newApiKey.scopes.includes(scope.id)}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    setNewApiKey((k) => ({ ...k, scopes: [...k.scopes, scope.id] }));
+                  } else {
+                    setNewApiKey((k) => ({ ...k, scopes: k.scopes.filter((s) => s !== scope.id) }));
                   }
-                  description={scope.description}
-                />
-              ))}
-            </div>
+                }}
+                label={
+                  <span className="flex flex-wrap items-center gap-2">
+                    {scope.label}
+                    <code className="type-data text-text-muted">{scope.id}</code>
+                  </span>
+                }
+                description={scope.description}
+              />
+            ))}
             {newApiKey.scopes.length === 0 && (
-              <p className="mt-2 text-xs text-warning" role="status">
+              <Status tone="warning" role="status" className="whitespace-normal">
                 No scopes selected. A key without scopes cannot call any endpoint.
-              </p>
+              </Status>
             )}
           </fieldset>
         </form>
@@ -349,27 +332,28 @@ export function ApiKeysPage() {
       <Modal
         isOpen={showKeyModal}
         onClose={closeKeyModal}
-        closeOnBackdrop={false}
+        dismissible={false}
         title="API key created"
-        description="Copy your API key now. It won't be shown again."
-        footer={<Button onClick={closeKeyModal}>I have stored the key</Button>}
+        footer={
+          <Button variant="solid" onClick={closeKeyModal}>
+            I have saved it
+          </Button>
+        }
       >
-        <SecretPanel
-          title="This key is shown once"
-          message="Store this key securely. You won't be able to see it again."
-        >
-          <CopyField label="Your new API key" value={newKey || ''} copyLabel="API key" />
-        </SecretPanel>
+        <Secret message="Copy your API key now. It won't be shown again. Store this key securely.">
+          <CopyField value={newKey || ''} copyLabel="API key" wrap />
+        </Secret>
       </Modal>
 
       <ConfirmDialog
         isOpen={Boolean(keyToDisable)}
         onClose={() => setKeyToDisable(null)}
         onConfirm={() => keyToDisable && disableMutation.mutate(keyToDisable.id)}
-        title="Disable this API key?"
-        description={`Requests made with "${keyToDisable?.name}" will be rejected from now on. Disabling cannot be undone from this dashboard.`}
+        title={`Disable API key '${keyToDisable?.name}'`}
+        description="Requests that use this key will fail immediately. A disabled key cannot be enabled again from this dashboard. This cannot be undone."
         confirmLabel="Disable key"
-        destructive
+        confirmingLabel="Disabling key"
+        tone="irreversible"
         isLoading={disableMutation.isPending}
       />
 
@@ -377,10 +361,11 @@ export function ApiKeysPage() {
         isOpen={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
         onConfirm={() => selectedApiKey && deleteMutation.mutate(selectedApiKey.id)}
-        title="Delete API key?"
-        description={`Are you sure you want to delete "${selectedApiKey?.name}"? This action cannot be undone.`}
+        title={`Delete API key '${selectedApiKey?.name}'`}
+        description="Requests that use this key will fail immediately. This cannot be undone."
         confirmLabel="Delete key"
-        destructive
+        confirmingLabel="Deleting key"
+        tone="irreversible"
         isLoading={deleteMutation.isPending}
       />
     </div>

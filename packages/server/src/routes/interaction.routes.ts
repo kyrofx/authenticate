@@ -114,6 +114,10 @@ function lockedMessage(user: Parameters<typeof getLockoutRemaining>[0]): string 
   return `Account locked. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
 }
 
+// One message for an unknown email and a wrong password alike, so the page
+// never discloses whether an account exists.
+const INCORRECT_CREDENTIALS = 'Email or password is incorrect. Check both and try again.';
+
 const loginBodySchema = z.object({
   email: z.string().email().max(254).optional(),
   password: z.string().min(1).max(128).optional(),
@@ -172,9 +176,9 @@ export function createInteractionRoutes(provider: Provider): Router {
 
         if (!user.is_admin && client && !isUserAuthorizedForClient(client.id, user.id)) {
           renderErrorPage(
-            res, 403, 'Access Denied',
-            'Your account is not authorized to use this application.',
-            'Contact your administrator to request access to this application.'
+            res, 403, 'Access denied',
+            'Your account does not have access to this application.',
+            'Ask an accounts administrator for access.'
           );
           return;
         }
@@ -189,24 +193,24 @@ export function createInteractionRoutes(provider: Provider): Router {
       }
 
       renderErrorPage(
-        res, 400, 'Bad Request',
-        'The server received an interaction type it doesn\'t understand.',
-        'This usually means the authorization request was malformed. Go back to the application and try again.'
+        res, 400, 'Bad request',
+        'The sign-in request was not recognised.',
+        'Go back to the application and try again.'
       );
     } catch (error: any) {
       console.error('Interaction error:', error);
       if (error?.name === 'SessionNotFound') {
         renderErrorPage(
-          res, 400, 'Session Expired',
-          'Your interaction session has expired or is no longer valid.',
-          'Please go back to the application you were trying to sign into and start the authorization process again.'
+          res, 400, 'Session expired',
+          'This sign-in session has expired.',
+          'Go back to the application and start signing in again.'
         );
         return;
       }
       renderErrorPage(
-        res, 500, 'Something Went Wrong',
-        'An unexpected error occurred while processing the interaction.',
-        'Please try again. If the problem persists, contact your administrator.'
+        res, 500, 'Something went wrong',
+        'The sign-in request could not be processed.',
+        'Try again. If it keeps happening, contact an accounts administrator.'
       );
     }
   });
@@ -224,9 +228,9 @@ export function createInteractionRoutes(provider: Provider): Router {
       if (!parsedBody.success) {
         res.status(400).render('error', {
           statusCode: 400,
-          title: 'Bad Request',
-          message: 'Your login submission was malformed.',
-          detail: 'Please return to the application and try again.',
+          title: 'Bad request',
+          message: 'The sign-in form was not submitted correctly.',
+          detail: 'Go back to the application and start signing in again.',
           retryUrl: null,
         });
         return;
@@ -246,9 +250,9 @@ export function createInteractionRoutes(provider: Provider): Router {
       // interaction cookie actually belongs to.
       if (req.params.uid !== uid) {
         renderErrorPage(
-          res, 400, 'Bad Request',
+          res, 400, 'Bad request',
           'This sign-in request does not match your current session.',
-          'Please go back to the application and start the sign-in process again.'
+          'Go back to the application and start signing in again.'
         );
         return;
       }
@@ -259,7 +263,7 @@ export function createInteractionRoutes(provider: Provider): Router {
 
       const renderLogin = (
         statusCode: number,
-        error: string,
+        error: string | null,
         requiresTwoFactor = false,
         displayEmail = ''
       ) => {
@@ -303,7 +307,7 @@ export function createInteractionRoutes(provider: Provider): Router {
         // Step 2: TOTP verification
         const user = getUserById(pending.userId);
         if (!user || user.is_disabled) {
-          renderLogin(401, 'Session expired, please sign in again');
+          renderLogin(401, 'Your sign-in session expired. Sign in again.');
           return;
         }
 
@@ -318,7 +322,7 @@ export function createInteractionRoutes(provider: Provider): Router {
 
         if (!totpCode) {
           rearmPasswordVerified(uid, pending);
-          renderLogin(400, 'Two-factor authentication code required', true);
+          renderLogin(400, 'Enter the code from your authenticator app.', true);
           return;
         }
 
@@ -342,17 +346,17 @@ export function createInteractionRoutes(provider: Provider): Router {
 
           const attempts = pending.attempts + 1;
           if (attempts >= MAX_TOTP_ATTEMPTS_PER_PASSWORD) {
-            renderLogin(401, 'Too many invalid codes. Please sign in again.');
+            renderLogin(401, 'Too many invalid codes. Sign in again.');
             return;
           }
 
           rearmPasswordVerified(uid, { ...pending, attempts });
-          renderLogin(401, 'Invalid two-factor code', true);
+          renderLogin(401, 'That code is not valid. Enter the current code from your app.', true);
           return;
         }
 
         if (!user.is_admin && client && !isUserAuthorizedForClient(client.id, user.id)) {
-          renderLogin(403, 'Your account is not authorized to use this application');
+          renderLogin(403, `Your account does not have access to ${client?.name || 'this application'}. Ask an accounts administrator.`);
           return;
         }
 
@@ -368,13 +372,13 @@ export function createInteractionRoutes(provider: Provider): Router {
 
       // Step 1: email + password
       if (!email || !password) {
-        renderLogin(400, 'Email and password are required', false, email || '');
+        renderLogin(400, 'Enter your email and password.', false, email || '');
         return;
       }
 
       if (turnstile.enabled && !isNativeClient) {
         if (!turnstileToken) {
-          renderLogin(400, 'Please complete the captcha verification', false, email);
+          renderLogin(400, 'Complete the captcha check, then sign in again.', false, email);
           return;
         }
         try {
@@ -390,12 +394,12 @@ export function createInteractionRoutes(provider: Provider): Router {
           const verifyData = await verifyRes.json() as { success: boolean; 'error-codes'?: string[] };
           if (!verifyData.success) {
             console.error('Turnstile verification failed:', JSON.stringify(verifyData));
-            renderLogin(400, 'Captcha verification failed. Please try again.', false, email);
+            renderLogin(400, 'The captcha check failed. Try again.', false, email);
             return;
           }
         } catch (err) {
           console.error('Turnstile verification error:', err);
-          renderLogin(400, 'Captcha verification failed. Please try again.', false, email);
+          renderLogin(400, 'The captcha check failed. Try again.', false, email);
           return;
         }
       }
@@ -403,13 +407,13 @@ export function createInteractionRoutes(provider: Provider): Router {
       const user = getUserByEmail(email);
       if (!user) {
         loginEvent(undefined, false, 'user_not_found');
-        renderLogin(401, 'Invalid credentials', false, email);
+        renderLogin(401, INCORRECT_CREDENTIALS, false, email);
         return;
       }
 
       if (user.is_disabled) {
         loginEvent(user.id, false, 'account_disabled');
-        renderLogin(403, 'Account disabled', false, email);
+        renderLogin(403, 'This account is disabled. Ask an accounts administrator.', false, email);
         return;
       }
 
@@ -430,7 +434,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           audit(user.id, 'user.lockout', { duration: lockout.lockoutDuration });
         }
 
-        renderLogin(401, 'Invalid credentials', false, email);
+        renderLogin(401, INCORRECT_CREDENTIALS, false, email);
         return;
       }
 
@@ -439,7 +443,7 @@ export function createInteractionRoutes(provider: Provider): Router {
       // not reveal anything to someone who doesn't hold the credentials.
       if (isEmailVerificationPending(user)) {
         loginEvent(user.id, false, 'email_unverified');
-        renderLogin(403, 'Please verify your email address before signing in. Check your inbox for the verification link.', false, email);
+        renderLogin(403, 'Verify your email address before signing in. Check your inbox for the link.', false, email);
         return;
       }
 
@@ -448,12 +452,12 @@ export function createInteractionRoutes(provider: Provider): Router {
         // UID so the next POST only needs the TOTP code. The previous design
         // round-tripped the plaintext password through a hidden DOM field.
         rememberPasswordVerified(uid, user.id);
-        renderLogin(200, 'Enter your two-factor code', true, email);
+        renderLogin(200, null, true, email);
         return;
       }
 
       if (!user.is_admin && client && !isUserAuthorizedForClient(client.id, user.id)) {
-        renderLogin(403, 'Your account is not authorized to use this application', false, email);
+        renderLogin(403, `Your account does not have access to ${client?.name || 'this application'}. Ask an accounts administrator.`, false, email);
         return;
       }
 
@@ -468,16 +472,16 @@ export function createInteractionRoutes(provider: Provider): Router {
       console.error('Login interaction error:', error);
       if (error?.name === 'SessionNotFound') {
         renderErrorPage(
-          res, 400, 'Session Expired',
-          'Your login session has expired or is no longer valid.',
-          'Please go back to the application you were trying to sign into and start the login process again.'
+          res, 400, 'Session expired',
+          'This sign-in session has expired.',
+          'Go back to the application and start signing in again.'
         );
         return;
       }
       renderErrorPage(
-        res, 500, 'Login Failed',
-        'An unexpected error occurred while processing your login.',
-        'Please try again. If the problem persists, contact your administrator.'
+        res, 500, 'Sign-in failed',
+        'The sign-in request could not be processed.',
+        'Try again. If it keeps happening, contact an accounts administrator.'
       );
     }
   });
@@ -507,9 +511,9 @@ export function createInteractionRoutes(provider: Provider): Router {
 
       if (!user.is_admin && oauthClient && !isUserAuthorizedForClient(oauthClient.id, user.id)) {
         renderErrorPage(
-          res, 403, 'Access Denied',
-          'Your account is not authorized to use this application.',
-          'Contact your administrator to request access to this application.'
+          res, 403, 'Access denied',
+          'Your account does not have access to this application.',
+          'Ask an accounts administrator for access.'
         );
         return;
       }
@@ -562,16 +566,16 @@ export function createInteractionRoutes(provider: Provider): Router {
       console.error('Consent interaction error:', error);
       if (error?.name === 'SessionNotFound') {
         renderErrorPage(
-          res, 400, 'Session Expired',
-          'Your consent session has expired or is no longer valid.',
-          'Please go back to the application and start the authorization process again.'
+          res, 400, 'Session expired',
+          'This sign-in session has expired.',
+          'Go back to the application and start signing in again.'
         );
         return;
       }
       renderErrorPage(
-        res, 500, 'Consent Failed',
-        'An unexpected error occurred while processing your authorization.',
-        'Please try again. If the problem persists, contact your administrator.'
+        res, 500, 'Authorization failed',
+        'Access could not be granted.',
+        'Try again. If it keeps happening, contact an accounts administrator.'
       );
     }
   });
@@ -589,8 +593,8 @@ export function createInteractionRoutes(provider: Provider): Router {
     } catch (error) {
       console.error('Abort interaction error:', error);
       renderErrorPage(
-        res, 500, 'Abort Failed',
-        'An unexpected error occurred while cancelling the authorization.',
+        res, 500, 'Cancel failed',
+        'The request could not be cancelled.',
         'You can close this tab and return to the application.'
       );
     }

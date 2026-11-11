@@ -1,0 +1,100 @@
+/*
+ * Aegis additions to the KyroNET stylesheet for the hosted pages.
+ *
+ * Load order: kyronet/tokens.css, kyronet/kyronet.css, then this file.
+ * Everything here is built on the system's tokens. It holds only what is
+ * specific to Aegis or a deliberate difference from the system; anything
+ * generic belongs upstream in the design system, not here.
+ */
+
+.is-hidden { display: none !important; }
+
+/* Aegis keeps its own wordmark on its pages. One file per theme, no filters. */
+.aegis-logo-light { display: none; }
+[data-theme="light"] .aegis-logo-dark { display: none; }
+[data-theme="light"] .aegis-logo-light { display: block; }
+.kn-auth-center .aegis-logo { margin-left: auto; margin-right: auto; }
+
+/* Layering for the signed-out backdrop: image or rings, scrim, then content. */
+.kn-rings, .kn-auth-bg, .kn-auth-bg-scrim { z-index: 0; }
+
+/* Client logos are arbitrary images; keep them inside the panel. */
+img.kn-auth-logo { max-width: 100%; object-fit: contain; object-position: left center; }
+.kn-auth-center img.kn-auth-logo { object-position: center; }
+
+/* The system keeps status headings on one line; let them wrap on phones
+   instead of overflowing the panel. */
+.kn-auth-center .kn-h2 { text-wrap: balance; }
+@media (max-width: 560px) {
+  .kn-auth-center .kn-h2 { white-space: normal; }
+}
+
+/* More room between the icon tile and the heading on status pages. */
+.kn-auth-center .kn-icon-tile { margin-top: var(--space-2); }
+
+/* Button row that mixes a link and a form (consent: deny is a link). */
+.kn-btn-row > form { flex: 1; display: flex; }
+.kn-btn-row > form > .kn-btn { flex: 1; }
+@media (max-width: 480px) {
+  .kn-btn-row { flex-direction: column-reverse; }
+}
+
+/* Links under the panel rule, stacked. */
+.aegis-links { display: grid; gap: var(--space-2); justify-items: start; }
+.aegis-note { font: 400 13px/18px var(--font-sans); color: var(--text-muted); }
+.aegis-note a { color: var(--text); text-underline-offset: 3px; }
+.aegis-ref { font: 400 13px/18px var(--font-sans); color: var(--text-subtle); }
+.aegis-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+
+/* Captcha widget slot. */
+.aegis-captcha { display: flex; justify-content: center; min-height: 65px; }
+
+/* oidc-provider generates the device-code form itself, so its text input
+   cannot carry a class. Style it as the system's kn-code-input. */
+.aegis-provider-form form { margin: 0; }
+.aegis-provider-form input[type="text"] {
+  width: 100%; height: var(--control-lg); padding: 0 0 0 .3em; text-align: center; text-transform: uppercase;
+  font: 500 20px/24px var(--font-mono); letter-spacing: .3em; color: var(--text);
+  background: var(--bg-inset); border: var(--stroke) solid var(--border-strong); border-radius: var(--radius-md);
+}
+.aegis-provider-form input[type="text"]::placeholder {
+  color: var(--text-subtle); font: 400 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none;
+}
+
+/* Skeletons: the system's bg-hover fill is nearly invisible on raised
+   panels, so Aegis uses the stronger selected fill. Still static. */
+.kn-skeleton { background: var(--bg-selected); }
+
+/*
+ * Invite landing (register). An Aegis feature the system has no template
+ * for: a slow drifting field of bars behind the invite, then the form.
+ * It is the one place Aegis keeps continuous motion; it pauses when the tab
+ * is hidden and is a single still frame under prefers-reduced-motion.
+ */
+.aegis-field { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.aegis-veil {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 50%, var(--bg) 0%, var(--bg) 18%, transparent 70%);
+}
+.aegis-swap { display: grid; align-items: center; justify-items: center; }
+.aegis-swap > .kn-auth-panel {
+  grid-area: 1 / 1; width: 100%;
+  transition: opacity 120ms cubic-bezier(.2, 0, 0, 1), transform 120ms cubic-bezier(.2, 0, 0, 1), visibility 0s linear 0s;
+}
+.aegis-swap > .kn-auth-panel.is-away { opacity: 0; visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, 120ms; transform: translateY(4px); }
+.aegis-swap > .aegis-form-panel { max-width: 400px; }
+.aegis-landing .kn-h1 { overflow-wrap: anywhere; }
+.aegis-landing .kn-lead { color: var(--text-muted); white-space: pre-line; max-width: 44ch; }
+.aegis-landing .kn-btn { justify-self: start; }
+@media (max-width: 480px) {
+  .aegis-landing .kn-h1 { font: 600 32px/36px var(--font-sans); letter-spacing: -0.02em; }
+  .aegis-landing .kn-btn { justify-self: stretch; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aegis-swap > .kn-auth-panel { transition: none; transform: none; }
+}
+
+/* A provider form with no visible field (sign-out, device confirm) is only
+   hidden inputs; do not let its wrapper take a grid row. */
+.aegis-provider-form:not(:has(input[type="text"])) { display: none; }

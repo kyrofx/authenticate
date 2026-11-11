@@ -1,21 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Search,
-  Plus,
-  MoreVertical,
-  Shield,
-  ShieldOff,
-  Ban,
-  Trash2,
-  Pencil,
-  Tags,
-  Users as UsersIcon,
-  CircleCheck,
-  CircleSlash,
-  Clock,
-  RotateCcw,
-} from 'lucide-react';
+import { Search, Ellipsis, CircleCheck, CircleSlash, Clock } from 'lucide-react';
 import {
   Alert,
   Avatar,
@@ -25,9 +10,8 @@ import {
   PasswordInput,
   Textarea,
   Checkbox,
-  Card,
-  CardHeader,
-  CardContent,
+  Panel,
+  PanelHead,
   Table,
   TableHeader,
   TableBody,
@@ -38,13 +22,14 @@ import {
   TableMessage,
   Pagination,
   Badge,
+  Status,
   Modal,
   ConfirmDialog,
   EmptyState,
   ErrorState,
   Menu,
   PageHeader,
-  Spinner,
+  Skeleton,
   toast,
 } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -115,7 +100,7 @@ export function UsersPage() {
           });
         } catch (err) {
           profileSaved = false;
-          toast.error('User created, but the profile was not saved', {
+          toast.error('User created, but the profile was not saved.', {
             description: getErrorMessage(err, 'Open the user and edit the profile to try again.'),
           });
         }
@@ -123,7 +108,7 @@ export function UsersPage() {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setShowCreateModal(false);
       setNewUser({ ...EMPTY_NEW_USER });
-      if (profileSaved) toast.success('User created', { description: user.email });
+      if (profileSaved) toast.success(`User ${user.email} created.`);
     },
   });
 
@@ -133,14 +118,14 @@ export function UsersPage() {
     onSuccess: (_result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setPendingChange(null);
-      if (variables.data.isAdmin === true) toast.success('Admin access granted');
-      else if (variables.data.isAdmin === false) toast.success('Admin access removed');
-      else if (variables.data.isDisabled === true) toast.success('Account disabled');
-      else toast.success('Account enabled');
+      if (variables.data.isAdmin === true) toast.success('Admin access granted.');
+      else if (variables.data.isAdmin === false) toast.success('Admin access removed.');
+      else if (variables.data.isDisabled === true) toast.success('Account disabled.');
+      else toast.success('Account enabled.');
     },
     onError: (err) => {
       setPendingChange(null);
-      toast.error('Could not update the user', { description: getErrorMessage(err, 'Try again.') });
+      toast.error('The user was not updated.', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
@@ -151,7 +136,7 @@ export function UsersPage() {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setShowEditModal(false);
       setSelectedUser(null);
-      toast.success('Profile saved');
+      toast.success('Profile saved.');
     },
   });
 
@@ -160,9 +145,9 @@ export function UsersPage() {
       api.admin.users.assignRole(userId, roleId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
-      toast.success('Role assigned');
+      toast.success('Role assigned.');
     },
-    onError: (err) => toast.error('Could not assign the role', { description: getErrorMessage(err, 'Try again.') }),
+    onError: (err) => toast.error('The role was not assigned.', { description: getErrorMessage(err, 'Try again.') }),
   });
 
   const removeRoleMutation = useMutation({
@@ -170,9 +155,9 @@ export function UsersPage() {
       api.admin.users.removeRole(userId, roleId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
-      toast.success('Role removed');
+      toast.success('Role removed.');
     },
-    onError: (err) => toast.error('Could not remove the role', { description: getErrorMessage(err, 'Try again.') }),
+    onError: (err) => toast.error('The role was not removed.', { description: getErrorMessage(err, 'Try again.') }),
   });
 
   const deleteMutation = useMutation({
@@ -181,17 +166,16 @@ export function UsersPage() {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setShowDeleteModal(false);
       setSelectedUser(null);
-      toast.success('User deleted');
+      toast.success('User deleted.');
     },
     onError: (err) => {
       setShowDeleteModal(false);
-      toast.error('Could not delete the user', { description: getErrorMessage(err, 'Try again.') });
+      toast.error('The user was not deleted.', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
   const users = data?.users || [];
   const total = data?.total || 0;
-  const totalPages = Math.ceil(total / 20);
   const roles = rolesData?.roles || [];
 
   // Dialogs hold a snapshot of the user; prefer the fresh row so role and
@@ -233,21 +217,30 @@ export function UsersPage() {
     return null;
   };
 
-  const confirmCopy: Record<PendingChange['kind'], { title: string; body: (email: string) => string; action: string }> = {
+  const confirmCopy: Record<
+    PendingChange['kind'],
+    { title: (email: string) => string; body: string; action: string; working: string; tone: 'neutral' | 'danger' }
+  > = {
     'make-admin': {
-      title: 'Make this user an administrator?',
-      body: (email) => `${email} will get full access to this dashboard, including users, clients, API keys and settings.`,
+      title: (email) => `Make ${email} an administrator`,
+      body: 'This account gets full access to this dashboard, including users, clients, API keys and settings.',
       action: 'Make admin',
+      working: 'Making admin',
+      tone: 'neutral',
     },
     'remove-admin': {
-      title: 'Remove administrator access?',
-      body: (email) => `${email} will lose access to this dashboard and keep their regular account.`,
+      title: (email) => `Remove admin access from ${email}`,
+      body: 'This account loses access to this dashboard and keeps its regular account.',
       action: 'Remove admin',
+      working: 'Removing admin',
+      tone: 'danger',
     },
     disable: {
-      title: 'Disable this account?',
-      body: (email) => `${email} will not be able to sign in until the account is enabled again.`,
+      title: (email) => `Disable ${email}`,
+      body: 'This account cannot sign in until you enable it again.',
       action: 'Disable account',
+      working: 'Disabling account',
+      tone: 'danger',
     },
   };
 
@@ -263,210 +256,194 @@ export function UsersPage() {
     <div className="space-y-6">
       <PageHeader
         title="Users"
-        description={isLoading ? 'Everyone with an account.' : `${total} registered ${total === 1 ? 'user' : 'users'}`}
         actions={
-          <Button icon={<Plus />} onClick={openCreateModal}>
+          <Button variant="primary" onClick={openCreateModal}>
             Add user
           </Button>
         }
       />
 
-      <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+      <Panel aria-busy={isLoading || isFetching || undefined}>
+        <PanelHead>
           <Input
             type="search"
             label="Search users"
             hideLabel
+            controlSize="sm"
             leftIcon={<Search />}
             placeholder="Search by email, name, or username..."
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(0); }}
-            wrapperClassName="w-full sm:max-w-sm"
+            wrapperClassName="w-full sm:w-[320px]"
             autoCapitalize="none"
             spellCheck={false}
           />
-          <p className="tabular flex items-center text-xs text-fg-subtle" aria-live="polite">
-            {isLoading ? 'Loading users' : `${total} ${search ? 'matching' : 'total'}`}
-            {isFetching && !isLoading && <Spinner className="ml-2 h-3 w-3" label="Refreshing" />}
-          </p>
-        </CardHeader>
-        <CardContent className="px-0 pb-0 sm:px-0 sm:pb-0">
-          <Table className="min-w-[52rem]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Roles</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>2FA</TableHead>
-                <TableHead>Last login</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead className="w-12">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableSkeleton columns={7} />
-              ) : isError ? (
-                <TableMessage columns={7}>
-                  <ErrorState title="Users did not load" onRetry={() => refetch()} isRetrying={isFetching} />
-                </TableMessage>
-              ) : users.length === 0 ? (
-                <TableMessage columns={7}>
-                  {search ? (
-                    <EmptyState
-                      icon={<Search />}
-                      title="No users match this search"
-                      description={`Nothing found for "${search}". Search covers email, name and username.`}
-                      action={
-                        <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setPage(0); }}>
-                          Clear search
-                        </Button>
-                      }
-                    />
-                  ) : (
-                    <EmptyState
-                      icon={<UsersIcon />}
-                      title="No users yet"
-                      description="Add the first account here, or send an invite link from the Invites page."
-                      action={
-                        <Button icon={<Plus />} onClick={openCreateModal}>
-                          Add user
-                        </Button>
-                      }
-                    />
-                  )}
-                </TableMessage>
-              ) : (
-                users.map((user) => {
-                  const displayName = getUserDisplayName(user);
-                  return (
-                    <TableRow key={user.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-3">
-                          <Avatar src={user.avatar_url} name={user.email} />
-                          <div className="min-w-0">
-                            <p className="flex items-center gap-2 font-medium text-fg">
-                              <span className="truncate">{displayName || user.email}</span>
-                              {user.is_admin && <Badge variant="default" icon={<Shield />}>Admin</Badge>}
-                            </p>
-                            {(displayName || user.username) && (
-                              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-fg-muted">
-                                {displayName && <span className="truncate">{user.email}</span>}
-                                {user.username && <span className="text-fg-subtle">@{user.username}</span>}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1" title={user.roles.join(', ') || undefined}>
-                          {user.roles.length > 0 ? (
-                            user.roles.slice(0, 2).map((role) => (
-                              <Badge key={role} variant="muted">{role}</Badge>
-                            ))
-                          ) : (
-                            <span className="text-fg-subtle">None</span>
-                          )}
-                          {user.roles.length > 2 && (
-                            <Badge variant="muted" aria-label={`and ${user.roles.length - 2} more roles`}>
-                              +{user.roles.length - 2}
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {user.is_disabled ? (
-                          <Badge variant="error" icon={<CircleSlash />}>Disabled</Badge>
-                        ) : user.email_verified ? (
-                          <Badge variant="success" icon={<CircleCheck />}>Active</Badge>
+          <span className="type-data text-text-muted" aria-live="polite">
+            {isLoading ? 'Loading' : `${total.toLocaleString('en-US')} ${search ? 'matching' : total === 1 ? 'user' : 'users'}`}
+          </span>
+        </PanelHead>
+        <Table className="min-w-[960px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>User</TableHead>
+              <TableHead>Name</TableHead>
+              <TableHead>Roles</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>2FA</TableHead>
+              <TableHead>Last login</TableHead>
+              <TableHead>Created</TableHead>
+              <TableHead actions>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeleton columns={8} />
+            ) : isError ? (
+              <TableMessage columns={8}>
+                <ErrorState
+                  message="Users could not be loaded. The server did not respond."
+                  onRetry={() => refetch()}
+                  isRetrying={isFetching}
+                />
+              </TableMessage>
+            ) : users.length === 0 ? (
+              <TableMessage columns={8}>
+                {search ? (
+                  <EmptyState
+                    message={`No users match "${search}".`}
+                    action={<Button onClick={() => { setSearch(''); setPage(0); }}>Clear search</Button>}
+                  />
+                ) : (
+                  <EmptyState message="No users." action={<Button onClick={openCreateModal}>Add user</Button>} />
+                )}
+              </TableMessage>
+            ) : (
+              users.map((user) => {
+                const displayName = getUserDisplayName(user);
+                return (
+                  <TableRow key={user.id}>
+                    <TableCell>
+                      <span className="flex items-center gap-2">
+                        <Avatar src={user.avatar_url} name={user.email} />
+                        <span className="font-medium">{user.email}</span>
+                        {user.is_admin && <Badge>Admin</Badge>}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {displayName || user.username ? (
+                        <span className="flex items-center gap-2">
+                          {displayName && <span>{displayName}</span>}
+                          {user.username && <span className="type-data text-text-muted">@{user.username}</span>}
+                        </span>
+                      ) : (
+                        <span className="text-text-subtle">Not set</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex items-center gap-1" title={user.roles.join(', ') || undefined}>
+                        {user.roles.length > 0 ? (
+                          user.roles.slice(0, 2).map((role) => <Badge key={role}>{role}</Badge>)
                         ) : (
-                          <Badge variant="warning" icon={<Clock />}>Pending</Badge>
+                          <span className="text-text-subtle">None</span>
                         )}
-                      </TableCell>
-                      <TableCell>
-                        {user.totp_enabled ? (
-                          <Badge variant="success" icon={<CircleCheck />}>Enabled</Badge>
-                        ) : (
-                          <Badge variant="muted">Off</Badge>
+                        {user.roles.length > 2 && (
+                          <Badge aria-label={`and ${user.roles.length - 2} more roles`}>+{user.roles.length - 2}</Badge>
                         )}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-fg-muted">
-                        {user.last_login_at ? formatRelativeTime(user.last_login_at) : 'Never'}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-fg-muted">
-                        {formatDate(user.created_at)}
-                      </TableCell>
-                      <TableCell>
-                        <Menu
-                          label={`Actions for ${user.email}`}
-                          trigger={(props) => (
-                            <IconButton size="sm" label={`Actions for ${user.email}`} icon={<MoreVertical />} {...props} />
-                          )}
-                          items={[
-                            { id: 'edit', label: 'Edit profile', icon: <Pencil />, onSelect: () => openEditModal(user) },
-                            { id: 'roles', label: 'Manage roles', icon: <Tags />, onSelect: () => openRolesModal(user) },
-                            user.is_admin
-                              ? {
-                                  id: 'admin',
-                                  label: 'Remove admin',
-                                  icon: <ShieldOff />,
-                                  onSelect: () => setPendingChange({ kind: 'remove-admin', user }),
-                                }
-                              : {
-                                  id: 'admin',
-                                  label: 'Make admin',
-                                  icon: <Shield />,
-                                  onSelect: () => setPendingChange({ kind: 'make-admin', user }),
-                                },
-                            user.is_disabled
-                              ? {
-                                  id: 'disabled',
-                                  label: 'Enable account',
-                                  icon: <RotateCcw />,
-                                  onSelect: () => updateMutation.mutate({ id: user.id, data: { isDisabled: false } }),
-                                }
-                              : {
-                                  id: 'disabled',
-                                  label: 'Disable account',
-                                  icon: <Ban />,
-                                  onSelect: () => setPendingChange({ kind: 'disable', user }),
-                                },
-                            {
-                              id: 'delete',
-                              label: 'Delete user',
-                              icon: <Trash2 />,
-                              tone: 'danger',
-                              separated: true,
-                              onSelect: () => { setSelectedUser(user); setShowDeleteModal(true); },
-                            },
-                          ]}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {user.is_disabled ? (
+                        <Status tone="danger" icon={<CircleSlash />}>Disabled</Status>
+                      ) : user.email_verified ? (
+                        <Status tone="success" icon={<CircleCheck />}>Active</Status>
+                      ) : (
+                        <Status tone="warning" icon={<Clock />}>Pending</Status>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {user.totp_enabled ? (
+                        <Status tone="success" icon={<CircleCheck />}>Enabled</Status>
+                      ) : (
+                        <Status tone="off">Off</Status>
+                      )}
+                    </TableCell>
+                    <TableCell className="type-data text-text-muted">
+                      {user.last_login_at ? formatRelativeTime(user.last_login_at) : 'Never'}
+                    </TableCell>
+                    <TableCell className="type-data text-text-muted">{formatDate(user.created_at)}</TableCell>
+                    <TableCell actions>
+                      <Menu
+                        label={`Actions for ${user.email}`}
+                        trigger={(props) => (
+                          <IconButton
+                            size="sm"
+                            label={`Actions for ${user.email}`}
+                            icon={<Ellipsis aria-hidden="true" />}
+                            {...props}
+                          />
+                        )}
+                        items={[
+                          { id: 'edit', label: 'Edit profile', onSelect: () => openEditModal(user) },
+                          { id: 'roles', label: 'Manage roles', onSelect: () => openRolesModal(user) },
+                          user.is_admin
+                            ? {
+                                id: 'admin',
+                                label: 'Remove admin',
+                                onSelect: () => setPendingChange({ kind: 'remove-admin', user }),
+                              }
+                            : {
+                                id: 'admin',
+                                label: 'Make admin',
+                                onSelect: () => setPendingChange({ kind: 'make-admin', user }),
+                              },
+                          user.is_disabled
+                            ? {
+                                id: 'disabled',
+                                label: 'Enable account',
+                                onSelect: () => updateMutation.mutate({ id: user.id, data: { isDisabled: false } }),
+                              }
+                            : {
+                                id: 'disabled',
+                                label: 'Disable account',
+                                onSelect: () => setPendingChange({ kind: 'disable', user }),
+                              },
+                          {
+                            id: 'delete',
+                            label: 'Delete user',
+                            tone: 'danger',
+                            separated: true,
+                            onSelect: () => { setSelectedUser(user); setShowDeleteModal(true); },
+                          },
+                        ]}
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
 
-          <Pagination page={page} totalPages={totalPages} total={total} noun="users" onPageChange={setPage} />
-        </CardContent>
-      </Card>
+        <Pagination page={page} pageSize={20} total={total} onPageChange={setPage} />
+      </Panel>
 
       {/* Create user */}
       <Modal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
         title="Add user"
-        description="Create a new user account"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowCreateModal(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" form="create-user-form" isLoading={createMutation.isPending}>
+            <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>
+            <Button
+              type="submit"
+              form="create-user-form"
+              variant="solid"
+              isLoading={createMutation.isPending}
+              loadingLabel="Creating user"
+            >
               Create user
             </Button>
           </>
@@ -478,16 +455,16 @@ export function UsersPage() {
             e.preventDefault();
             createMutation.mutate(newUser);
           }}
-          className="space-y-6"
+          className="grid gap-6"
         >
           {createMutation.isError && (
-            <Alert variant="error" title="The user was not created">
-              {getErrorMessage(createMutation.error, 'Check the fields and try again.')}
+            <Alert variant="danger">
+              The user was not created. {getErrorMessage(createMutation.error, 'Check the fields and try again.')}
             </Alert>
           )}
 
-          <section aria-labelledby="create-user-account" className="space-y-4">
-            <h3 id="create-user-account" className="font-sans text-sm font-medium tracking-normal text-fg">
+          <section aria-labelledby="create-user-account" className="grid gap-4">
+            <h3 id="create-user-account" className="type-label">
               Account
             </h3>
             <Input
@@ -512,7 +489,6 @@ export function UsersPage() {
               hint="At least 8 characters. Share it with the user over a secure channel."
             />
             <Checkbox
-              boxed
               checked={newUser.isAdmin}
               onChange={(e) => setNewUser((u) => ({ ...u, isAdmin: e.target.checked }))}
               label="Administrator"
@@ -520,13 +496,10 @@ export function UsersPage() {
             />
           </section>
 
-          <section aria-labelledby="create-user-profile" className="space-y-4 border-t border-border-muted pt-5">
-            <div>
-              <h3 id="create-user-profile" className="font-sans text-sm font-medium tracking-normal text-fg">
-                Profile <span className="text-xs font-normal text-fg-subtle">optional</span>
-              </h3>
-              <p className="mt-0.5 text-xs text-fg-subtle">Optional profile information. Can be edited later.</p>
-            </div>
+          <section aria-labelledby="create-user-profile" className="grid gap-4 border-t pt-4">
+            <h3 id="create-user-profile" className="type-label">
+              Profile, optional
+            </h3>
             <Input
               label="Username"
               placeholder="johndoe"
@@ -565,14 +538,17 @@ export function UsersPage() {
       <Modal
         isOpen={showEditModal}
         onClose={() => { setShowEditModal(false); setSelectedUser(null); }}
-        title="Edit profile"
-        description={`Update profile for ${selectedUser?.email}`}
+        title={`Edit profile of ${selectedUser?.email}`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setShowEditModal(false); setSelectedUser(null); }}>
-              Cancel
-            </Button>
-            <Button type="submit" form="edit-user-form" isLoading={updateProfileMutation.isPending}>
+            <Button onClick={() => { setShowEditModal(false); setSelectedUser(null); }}>Cancel</Button>
+            <Button
+              type="submit"
+              form="edit-user-form"
+              variant="solid"
+              isLoading={updateProfileMutation.isPending}
+              loadingLabel="Saving"
+            >
               Save changes
             </Button>
           </>
@@ -586,11 +562,11 @@ export function UsersPage() {
               updateProfileMutation.mutate({ id: selectedUser.id, data: editProfile });
             }
           }}
-          className="space-y-4"
+          className="grid gap-4"
         >
           {updateProfileMutation.isError && (
-            <Alert variant="error" title="The profile was not saved">
-              {getErrorMessage(updateProfileMutation.error, 'Check the fields and try again.')}
+            <Alert variant="danger">
+              The profile was not saved. {getErrorMessage(updateProfileMutation.error, 'Check the fields and try again.')}
             </Alert>
           )}
           <Input
@@ -642,6 +618,7 @@ export function UsersPage() {
               label="Locale"
               placeholder="en"
               autoComplete="off"
+              mono
               value={editProfile.locale}
               onChange={(e) => setEditProfile((p) => ({ ...p, locale: e.target.value }))}
             />
@@ -649,6 +626,7 @@ export function UsersPage() {
               label="Timezone"
               placeholder="UTC"
               autoComplete="off"
+              mono
               value={editProfile.timezone}
               onChange={(e) => setEditProfile((p) => ({ ...p, timezone: e.target.value }))}
             />
@@ -660,50 +638,40 @@ export function UsersPage() {
       <Modal
         isOpen={showRolesModal}
         onClose={() => { setShowRolesModal(false); setSelectedUser(null); }}
-        title="Manage roles"
-        description={`Assign roles to ${selectedUser?.email}`}
+        title={`Roles of ${selectedUser?.email}`}
         footer={
-          <Button variant="secondary" onClick={() => { setShowRolesModal(false); setSelectedUser(null); }}>
-            Done
+          <Button variant="solid" onClick={() => { setShowRolesModal(false); setSelectedUser(null); }}>
+            Close
           </Button>
         }
       >
         {rolesLoading ? (
-          <div className="flex justify-center py-8">
-            <Spinner label="Loading roles" />
+          <div className="grid gap-4" aria-busy="true">
+            <Skeleton className="w-1/2" />
+            <Skeleton className="w-3/4" />
+            <Skeleton className="w-1/2" />
           </div>
         ) : roles.length === 0 ? (
-          <EmptyState
-            icon={<Tags />}
-            title="No roles available"
-            description="Roles are defined on the server. Once they exist, you can assign them here."
-            className="py-8"
-          />
+          <EmptyState message="No roles are defined on this server." />
         ) : (
-          <ul className="space-y-2">
+          <ul>
             {roles.map((role) => {
               const hasRole = liveSelectedUser?.roles.includes(role.name);
               const busy =
                 (assignRoleMutation.isPending && assignRoleMutation.variables?.roleId === role.id) ||
                 (removeRoleMutation.isPending && removeRoleMutation.variables?.roleId === role.id);
               return (
-                <li
-                  key={role.id}
-                  className={`flex items-center justify-between gap-3 rounded-md border px-3 py-2.5 transition-colors ${
-                    hasRole ? 'border-accent-border bg-accent-muted' : 'border-border bg-bg-subtle'
-                  }`}
-                >
+                <li key={role.id} className="flex items-center justify-between gap-4 border-b py-2 first:border-t">
                   <div className="min-w-0">
-                    <p className="flex items-center gap-2 text-sm font-medium text-fg">
+                    <p className="flex items-center gap-2 font-medium">
                       {role.name}
-                      {hasRole && <Badge variant="default" icon={<CircleCheck />}>Assigned</Badge>}
+                      {hasRole && <Status tone="success" icon={<CircleCheck />}>Assigned</Status>}
                     </p>
-                    {role.description && <p className="mt-0.5 text-xs text-fg-muted">{role.description}</p>}
+                    {role.description && <p className="text-small text-text-muted">{role.description}</p>}
                   </div>
                   <Button
-                    variant="secondary"
                     size="sm"
-                    className="shrink-0"
+                    variant={hasRole ? 'danger' : 'default'}
                     aria-label={`${hasRole ? 'Remove' : 'Assign'} role ${role.name}`}
                     onClick={() => {
                       if (liveSelectedUser) {
@@ -715,9 +683,10 @@ export function UsersPage() {
                       }
                     }}
                     isLoading={busy}
+                    loadingLabel={hasRole ? 'Removing' : 'Assigning'}
                     disabled={(assignRoleMutation.isPending || removeRoleMutation.isPending) && !busy}
                   >
-                    {hasRole ? 'Remove' : 'Assign'}
+                    {hasRole ? 'Remove role' : 'Assign role'}
                   </Button>
                 </li>
               );
@@ -731,10 +700,11 @@ export function UsersPage() {
         isOpen={Boolean(pendingChange)}
         onClose={() => setPendingChange(null)}
         onConfirm={applyPendingChange}
-        title={pendingChange ? confirmCopy[pendingChange.kind].title : ''}
-        description={pendingChange ? confirmCopy[pendingChange.kind].body(pendingChange.user.email) : undefined}
-        confirmLabel={pendingChange ? confirmCopy[pendingChange.kind].action : 'Confirm'}
-        destructive={pendingChange?.kind !== 'make-admin'}
+        title={pendingChange ? confirmCopy[pendingChange.kind].title(pendingChange.user.email) : ''}
+        description={pendingChange ? confirmCopy[pendingChange.kind].body : ''}
+        confirmLabel={pendingChange ? confirmCopy[pendingChange.kind].action : 'Confirm change'}
+        confirmingLabel={pendingChange ? confirmCopy[pendingChange.kind].working : 'Saving'}
+        tone={pendingChange ? confirmCopy[pendingChange.kind].tone : 'neutral'}
         isLoading={updateMutation.isPending}
       />
 
@@ -743,10 +713,11 @@ export function UsersPage() {
         isOpen={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
         onConfirm={() => selectedUser && deleteMutation.mutate(selectedUser.id)}
-        title="Delete user?"
-        description={`Are you sure you want to delete ${selectedUser?.email}? This action cannot be undone.`}
+        title={`Delete user ${selectedUser?.email}`}
+        description="The account and its sessions are removed. This cannot be undone."
         confirmLabel="Delete user"
-        destructive
+        confirmingLabel="Deleting user"
+        tone="irreversible"
         isLoading={deleteMutation.isPending}
       />
     </div>

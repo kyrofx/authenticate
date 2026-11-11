@@ -1,131 +1,31 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>">
 <head>
   <%- include('partials/head') %>
-  <title>Error <%= statusCode %> - <%= title %></title>
-  <style nonce="<%= cspNonce %>">
-    .status-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 16px;
-      padding: 4px 10px 4px 8px;
-      border: 1px solid var(--warning-border);
-      border-radius: var(--radius-sm);
-      background: var(--warning-muted);
-      color: var(--fg-default);
-      font-size: 12px;
-      font-weight: 500;
-    }
-
-    .status-chip svg {
-      width: 14px;
-      height: 14px;
-      color: var(--warning);
-    }
-
-    .status-chip.is-server {
-      border-color: var(--error-border);
-      background: var(--error-muted);
-    }
-
-    .status-chip.is-server svg { color: var(--error); }
-
-    .status-chip .mono {
-      padding-left: 8px;
-      border-left: 1px solid var(--border-strong);
-      color: var(--fg-muted);
-    }
-
-    h1 { font-size: 40px; }
-
-    .explain { margin-top: 16px; }
-
-    .explain p {
-      font-size: 15px;
-      line-height: 1.65;
-      color: var(--fg-muted);
-      max-width: 60ch;
-      overflow-wrap: anywhere;
-    }
-
-    .next-step {
-      margin-top: 20px;
-      padding: 14px 16px;
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-lg);
-      background: var(--bg-subtle);
-    }
-
-    .next-step .label { margin-bottom: 4px; }
-
-    .next-step p {
-      font-size: 14px;
-      color: var(--fg-muted);
-      overflow-wrap: anywhere;
-    }
-
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 28px;
-    }
-
-    .reference {
-      margin-top: 28px;
-      padding-top: 16px;
-      border-top: 1px solid var(--border-muted);
-      font-size: 12px;
-      color: var(--fg-subtle);
-      overflow-wrap: anywhere;
-    }
-
-    @media (max-width: 420px) {
-      h1 { font-size: 32px; }
-      .actions .btn { flex: 1 1 100%; }
-    }
-  </style>
+  <title><%= title %> - Aegis</title>
 </head>
 <body>
-  <div class="rings" aria-hidden="true"></div>
+  <div class="kn-rings" aria-hidden="true"></div>
 
-  <main class="page">
-    <div class="column column-wide">
-      <div class="card">
-        <img src="/static/logo-small.png" alt="Aegis" class="brand-logo">
+  <main class="kn-auth kn-auth-wide">
+    <div class="kn-auth-panel kn-auth-center">
+      <%- include('partials/logo') %>
+      <span class="kn-icon-tile kn-icon-tile-danger"><%- include('partials/icon', { name: statusCode >= 500 ? 'triangle-alert' : 'circle-alert', large: true }) %></span>
+      <h1 class="kn-h2"><%= title %></h1>
+      <p class="kn-muted"><%= message %></p>
+      <% if (detail) { %>
+        <p class="kn-muted"><%= detail %></p>
+      <% } %>
+      <code class="kn-chip">HTTP <%= statusCode %></code>
 
-        <p class="status-chip<%= statusCode >= 500 ? ' is-server' : '' %>">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-          <span><%= statusCode >= 500 ? 'Problem on our side' : 'Request could not be completed' %></span>
-          <span class="mono"><%= statusCode %></span>
-        </p>
-
-        <h1><%= title %></h1>
-
-        <div class="explain">
-          <p><%= message %></p>
-        </div>
-
-        <% if (detail) { %>
-          <div class="next-step">
-            <p class="label">What you can do</p>
-            <p><%= detail %></p>
-          </div>
+      <div class="aegis-actions">
+        <button class="kn-btn" type="button" id="goBack">Go back</button>
+        <% if (retryUrl) { %>
+          <a class="kn-btn kn-btn-primary" href="<%= retryUrl %>">Try again</a>
         <% } %>
-
-        <div class="actions">
-          <button type="button" id="goBack" class="btn btn-primary">Go back</button>
-          <% if (retryUrl) { %>
-            <a href="<%= retryUrl %>" class="btn btn-secondary">Try again</a>
-          <% } %>
-        </div>
-
-        <p class="reference">
-          If you contact support, mention error <span class="mono"><%= statusCode %></span> at
-          <span class="mono"><%= new Date().toISOString() %></span>.
-        </p>
       </div>
+
+      <p class="aegis-ref">If you contact support, quote <span class="kn-data"><%= statusCode %></span> at <span class="kn-data"><%= new Date().toISOString() %></span>.</p>
     </div>
   </main>
 

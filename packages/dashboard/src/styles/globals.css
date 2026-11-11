@@ -4,205 +4,271 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Aegis dashboard on the KyroNET design system.
+ *
+ * The spec is design/kyronet/BRAND.md and the reference implementation is
+ * design/kyronet/kyronet.css. This app does not load that stylesheet: the
+ * primitives in src/components/ui reproduce its geometry with Tailwind
+ * utilities bound to the same tokens. The few rules below are the ones that
+ * are clearer as CSS than as utilities.
+ */
+
 @layer base {
-  * {
-    @apply border-border;
+  *,
+  *::before,
+  *::after {
+    border-color: var(--border);
   }
 
   html {
-    @apply antialiased;
     -webkit-text-size-adjust: 100%;
-    text-rendering: optimizeLegibility;
   }
 
   body {
-    @apply bg-bg-base text-fg font-sans text-sm;
-    font-feature-settings: 'cv11', 'ss03', 'calt';
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 400 14px/20px var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
+  }
+
+  a {
+    color: inherit;
   }
 
   h1,
   h2,
   h3,
-  h4,
-  h5,
-  h6 {
-    @apply font-serif font-normal;
-    letter-spacing: -0.01em;
+  h4 {
+    margin: 0;
+    font-weight: 600;
   }
 
   code,
   pre,
   kbd {
-    @apply font-mono;
+    font-family: var(--font-mono);
   }
 
   ::selection {
-    background: var(--accent-muted);
-    color: var(--fg-default);
+    background: var(--bg-selected);
+    color: var(--text);
   }
 
-  /* One focus treatment for everything that can take keyboard focus. */
+  /* One focus treatment everywhere: 2px solid ring, 2px offset. Never removed. */
   :focus-visible {
-    outline: 2px solid var(--border-focus);
+    outline: var(--stroke-strong) solid var(--focus);
     outline-offset: 2px;
-  }
-
-  :focus:not(:focus-visible) {
-    outline: none;
-  }
-
-  /* Native controls pick up the theme. */
-  input[type='checkbox'],
-  input[type='radio'] {
-    accent-color: var(--accent);
   }
 
   input[type='search']::-webkit-search-cancel-button {
     -webkit-appearance: none;
   }
 
-  input[type='number']::-webkit-inner-spin-button,
-  input[type='number']::-webkit-outer-spin-button {
-    opacity: 0.5;
-  }
-
-  /* Keep browser autofill from painting its own background over inputs. */
+  /* Keep browser autofill on the inset well instead of its own tint. */
   input:-webkit-autofill,
   input:-webkit-autofill:hover,
   input:-webkit-autofill:focus {
-    -webkit-text-fill-color: var(--fg-default);
-    -webkit-box-shadow: 0 0 0 1000px var(--bg-subtle) inset;
-    caret-color: var(--fg-default);
+    -webkit-text-fill-color: var(--text);
+    box-shadow: inset 0 0 0 1000px var(--bg-inset);
+    caret-color: var(--text);
   }
 }
 
 @layer components {
-  /* Inline code in running text. */
-  .code-inline {
-    @apply font-mono text-xs bg-bg-subtle border border-border-muted rounded-sm px-1.5 py-0.5;
+  /* KyroNET text styles that need more than a size. */
+  .type-label {
+    font: 500 11px/16px var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
   }
 
-  /* Wells for code, secrets and identifiers. */
-  .code-well {
-    @apply font-mono text-xs leading-relaxed bg-bg-inset border border-border-muted rounded-md;
+  .type-data {
+    font: 400 13px/18px var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
-  /* Concentric rings behind the sign-in card: the face of a shield. */
-  .aegis-rings {
-    position: absolute;
+  .type-code {
+    font: 400 13px/20px var(--font-mono);
+  }
+
+  /* Field labels on every Aegis form, admin and portal: sentence case sans, not the mono label. */
+  .type-field-label {
+    font: 500 13px/18px var(--font-sans);
+    color: var(--text);
+  }
+
+  .type-link {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* kn-btn-link: a quiet text action or link, underlined and staying underlined. */
+  .type-link-quiet {
+    font: 400 13px/18px var(--font-sans);
+    color: var(--text-muted);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .type-link-quiet:hover {
+    color: var(--text);
+  }
+
+  /* Inline code and identifiers (kn-chip). */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 2px var(--space-2);
+    font: 400 13px/18px var(--font-mono);
+    background: var(--bg-inset);
+    border: var(--stroke) solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+
+  /* Code blocks and terminal output: the code style on an inset well. */
+  .code-block {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    font: 400 13px/20px var(--font-mono);
+    background: var(--bg-inset);
+    border: var(--stroke) solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  /* Checkbox: the mark is an inset ring of the surface colour, as in kn-check. */
+  .check {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    flex: none;
+    cursor: pointer;
+    background: var(--bg-inset);
+    border: var(--stroke) solid var(--border-strong);
+    border-radius: var(--radius-sm);
+  }
+
+  .check:checked {
+    background: var(--text);
+    border-color: var(--text);
+    box-shadow: inset 0 0 0 3px var(--bg);
+  }
+
+  .check:disabled {
+    cursor: not-allowed;
+    border-color: var(--border);
+  }
+
+  /* Alerts sit on bg-raised; inside a panel, auth panel or dialog they drop to bg (as in kn-alert). */
+  .panel .alert,
+  .surface-raised .alert {
+    background: var(--bg);
+  }
+
+  /*
+   * Signed-out pages only. Copied from kyronet.css (kn-rings), with the mask
+   * colour written as a keyword so no hex literal lives outside the tokens.
+   * It is the one decoration the system allows; never on a signed-in screen.
+   */
+  .kn-rings {
+    position: fixed;
     inset: 0;
     pointer-events: none;
     background-image: repeating-radial-gradient(
-      circle at 50% 42%,
+      circle at 50% 44%,
       transparent 0,
       transparent 71px,
-      var(--border-muted) 71px,
-      var(--border-muted) 72px
+      var(--border) 71px,
+      var(--border) 72px
     );
-    -webkit-mask-image: radial-gradient(circle at 50% 42%, #000 0, transparent 68%);
-    mask-image: radial-gradient(circle at 50% 42%, #000 0, transparent 68%);
-  }
-
-  .logo-img {
-    filter: var(--logo-filter);
-  }
-
-  .skeleton {
-    @apply rounded-sm;
-    background-image: linear-gradient(
-      90deg,
-      var(--bg-subtle) 0%,
-      var(--border-default) 50%,
-      var(--bg-subtle) 100%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 1.6s linear infinite;
+    -webkit-mask-image: radial-gradient(circle at 50% 44%, black 0, transparent 68%);
+    mask-image: radial-gradient(circle at 50% 44%, black 0, transparent 68%);
   }
 }
 
 @layer utilities {
-  .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: var(--border-strong) transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: var(--border-strong);
-    border-radius: 4px;
-    border: 2px solid transparent;
-    background-clip: content-box;
-  }
-
   .tabular {
     font-variant-numeric: tabular-nums;
   }
-}
 
-@keyframes shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
+  /* Press moves the control down 1px. */
+  .press:active:not(:disabled) {
+    transform: translateY(1px);
   }
 }
 
-/* Recharts */
-.recharts-cartesian-grid-horizontal line,
-.recharts-cartesian-grid-vertical line {
-  stroke: var(--border-muted);
+/*
+ * Icons: lucide, in the 16px icon box, stroke 1.5 on the 24 grid, round caps
+ * and joins, in the colour of the adjacent text. Set once here so no call site
+ * sizes or weights an icon. 24px only inside an icon tile or an error state
+ * (.icon-lg). These rules sit outside the Tailwind layers on purpose: the
+ * `lucide` class is added at runtime, so a layered rule would be purged.
+ */
+svg.lucide {
+  width: var(--icon);
+  height: var(--icon);
+  flex: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg.lucide.icon-lg {
+  width: 24px;
+  height: 24px;
+}
+
+/*
+ * One-time code field (kn-code-input). Written after the utilities so it wins
+ * over the padding and type size of the Input it is applied to.
+ */
+.code-input {
+  padding: 0 0 0 0.3em;
+  text-align: center;
+  font: 500 20px/24px var(--font-mono);
+  letter-spacing: 0.3em;
+}
+
+/* Recharts, restyled to the system: hairline grid, mono axis, no focus box. */
+.recharts-cartesian-grid line {
+  stroke: var(--border);
 }
 
 .recharts-cartesian-axis-line,
 .recharts-cartesian-axis-tick-line {
-  stroke: var(--border-default);
+  stroke: var(--border);
 }
 
 .recharts-text {
-  fill: var(--fg-muted);
-  font-size: 12px;
+  fill: var(--text-subtle);
+  font: 400 13px/18px var(--font-mono);
 }
 
-.recharts-tooltip-wrapper {
-  outline: none;
-}
-
-.recharts-legend-item-text {
-  color: var(--fg-muted) !important;
-  font-size: 12px;
-}
-
+.recharts-tooltip-wrapper,
 .recharts-surface:focus,
 .recharts-wrapper:focus,
-.recharts-sector:focus,
 .recharts-layer:focus {
   outline: none;
 }
 
-/* Motion is optional. */
+/* Under reduced motion nothing moves; colour changes stay. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition-property: color, background-color, border-color !important;
     scroll-behavior: auto !important;
   }
 
-  .skeleton {
-    animation: none;
-    background-image: none;
-    background-color: var(--bg-subtle);
+  .press:active:not(:disabled) {
+    transform: none;
   }
 }

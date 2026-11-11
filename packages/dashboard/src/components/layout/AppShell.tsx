@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ChevronsUpDown, LogOut, Menu as MenuIcon, Moon, Sun, X, type LucideIcon } from 'lucide-react';
+import { ChevronsUpDown, Menu as MenuIcon, X, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
-import { Avatar, Menu, toast, type MenuItem } from '@/components/ui';
-import logoSmall from '@/assets/logo-small.png';
+import { Avatar, Badge, IconButton, Logo, Menu, toast, type MenuItem } from '@/components/ui';
 
 export interface NavItem {
   to: string;
@@ -21,15 +20,14 @@ export interface NavGroup {
 }
 
 export interface AppShellProps {
-  /** Shown beside the logo so it is clear which area you are in. */
+  /** Shown beside the wordmark so it is clear which area you are in. */
   area: string;
   groups: NavGroup[];
-  /** Pinned to the bottom of the navigation, above the account (settings, switching area). */
+  /** Pinned to the bottom of the navigation, above the account. */
   footerItems?: NavItem[];
-  /** Max width class for the content column. */
-  contentWidth?: string;
 }
 
+/* kn-nav item: 32px, a 2px left marker, bg-selected and weight 500 when current. */
 function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
   return (
     <NavLink
@@ -38,38 +36,20 @@ function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => v
       onClick={onNavigate}
       className={({ isActive }) =>
         cn(
-          'group relative flex h-9 items-center gap-3 rounded-md px-3 text-sm transition-colors duration-normal',
-          isActive ? 'bg-bg-subtle font-medium text-fg' : 'text-fg-muted hover:bg-bg-subtle hover:text-fg'
+          'flex h-control-md items-center gap-2 border-l-2 px-4 transition-colors duration-80',
+          isActive
+            ? 'border-accent bg-bg-selected font-medium text-text'
+            : 'border-transparent text-text-muted hover:bg-bg-hover hover:text-text'
         )
       }
     >
-      {({ isActive }) => (
-        <>
-          {/* The ember bar marks the current page, alongside weight and aria-current. */}
-          <span
-            className={cn(
-              'absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent transition-opacity duration-normal',
-              isActive ? 'opacity-100' : 'opacity-0'
-            )}
-            aria-hidden="true"
-          />
-          <item.icon
-            className={cn('h-4 w-4 shrink-0', isActive ? 'text-accent-text' : 'text-fg-subtle group-hover:text-fg-muted')}
-            aria-hidden="true"
-          />
-          <span className="truncate">{item.label}</span>
-        </>
-      )}
+      <item.icon aria-hidden="true" />
+      <span className="truncate">{item.label}</span>
     </NavLink>
   );
 }
 
-function SidebarContent({
-  area,
-  groups,
-  footerItems,
-  onNavigate,
-}: Omit<AppShellProps, 'contentWidth'> & { onNavigate?: () => void }) {
+function SidebarContent({ area, groups, footerItems, onNavigate }: AppShellProps & { onNavigate?: () => void }) {
   const { logout, user } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
 
@@ -77,16 +57,16 @@ function SidebarContent({
     {
       id: 'theme',
       label: theme === 'dark' ? 'Use light theme' : 'Use dark theme',
-      icon: theme === 'dark' ? <Sun /> : <Moon />,
       onSelect: toggleTheme,
     },
     {
       id: 'logout',
       label: 'Sign out',
-      icon: <LogOut />,
       separated: true,
       onSelect: () => {
-        logout().catch(() => toast.error('Could not sign out', { description: 'Check your connection and try again.' }));
+        logout().catch(() =>
+          toast.error('Sign-out failed.', { description: 'Check your connection and try again.' })
+        );
       },
     },
   ];
@@ -95,16 +75,17 @@ function SidebarContent({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-2.5 px-5">
-        <img src={logoSmall} alt="Aegis" className="logo-img h-[22px] w-auto" />
-        <span className="rounded-sm border border-border px-1.5 py-px text-2xs font-medium text-fg-subtle">{area}</span>
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+        {/* The PNG carries transparent padding: a 32px box draws the letters at about 15px. */}
+        <Logo className="-ml-2 h-8 w-auto" />
+        <Badge>{area}</Badge>
       </div>
 
-      <nav aria-label={`${area} navigation`} className="scrollbar-thin flex-1 overflow-y-auto px-3 pb-3 pt-2">
+      <nav aria-label={`${area} navigation`} className="flex-1 overflow-y-auto py-2">
         {groups.map((group, index) => (
-          <div key={group.label || index} className={cn(index > 0 && 'mt-5')}>
-            {group.label && <p className="mb-1.5 px-3 text-xs font-medium text-fg-subtle">{group.label}</p>}
-            <ul className="space-y-0.5">
+          <div key={group.label || index}>
+            {group.label && <p className="type-label px-4 pb-1 pt-3">{group.label}</p>}
+            <ul>
               {group.items.map((item) => (
                 <li key={item.to}>
                   <NavItemLink item={item} onNavigate={onNavigate} />
@@ -116,7 +97,7 @@ function SidebarContent({
       </nav>
 
       {footerItems && footerItems.length > 0 && (
-        <ul className="shrink-0 space-y-0.5 px-3 pb-3">
+        <ul className="shrink-0 border-t py-2">
           {footerItems.map((item) => (
             <li key={item.to}>
               <NavItemLink item={item} onNavigate={onNavigate} />
@@ -125,27 +106,22 @@ function SidebarContent({
         </ul>
       )}
 
-      <div className="shrink-0 border-t border-border p-2">
+      <div className="shrink-0 border-t p-2">
         <Menu
           label="Account"
           items={accountItems}
           side="top"
           align="start"
-          width={232}
+          width={224}
           trigger={(props) => (
             <button
               type="button"
               {...props}
-              className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors duration-normal hover:bg-bg-subtle"
+              className="flex h-control-lg w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-80 hover:bg-bg-hover"
             >
               <Avatar src={user?.avatarUrl} name={user?.email} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm text-fg">{name}</span>
-                <span className="block truncate text-xs text-fg-subtle">
-                  {user?.displayName ? user.email : user?.isAdmin ? 'Administrator' : 'Member'}
-                </span>
-              </span>
-              <ChevronsUpDown className="h-4 w-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+              <ChevronsUpDown className="text-text-muted" aria-hidden="true" />
               <span className="sr-only">Open account menu</span>
             </button>
           )}
@@ -156,10 +132,11 @@ function SidebarContent({
 }
 
 /**
- * Application frame shared by the admin dashboard and the user portal:
- * fixed sidebar on wide screens, a top bar with a slide-in drawer below lg.
+ * kn-shell: a 240px sidebar on bg-raised, a 48px top bar, and content up to
+ * 1200px, left-aligned. Below 1024px the sidebar is a drawer opened from the
+ * menu button in the top bar. Shared by the admin dashboard and the portal.
  */
-export function AppShell({ area, groups, footerItems, contentWidth = 'max-w-6xl' }: AppShellProps) {
+export function AppShell({ area, groups, footerItems }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const location = useLocation();
   const mainRef = useRef<HTMLElement>(null);
@@ -199,67 +176,63 @@ export function AppShell({ area, groups, footerItems, contentWidth = 'max-w-6xl'
 
   const sidebarProps = { area, groups, footerItems };
 
+  // Mono breadcrumb for the top bar: "aegis / admin / users".
+  const segments = location.pathname.split('/').filter(Boolean);
+  const leaf = segments[segments.length - 1];
+  const home = groups[0]?.items[0]?.label.toLowerCase() || '';
+  const crumbs = ['aegis', area.toLowerCase(), !leaf || leaf === 'dashboard' ? home : leaf].join(' / ');
+
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-bg-base">
+    <div className="flex h-[100dvh] overflow-hidden bg-bg">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:border focus:border-border-strong focus:bg-bg-raised focus:px-3 focus:py-2 focus:font-medium"
       >
         Skip to content
       </a>
 
-      {/* Desktop sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r border-border bg-bg-surface lg:block">
+      <aside id="app-nav-desktop" className="hidden w-sidebar shrink-0 border-r bg-bg-raised lg:block">
         <SidebarContent {...sidebarProps} />
       </aside>
 
-      {/* Mobile drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div
-            className="absolute inset-0 animate-fade-in bg-bg-overlay"
-            onClick={() => setDrawerOpen(false)}
-            aria-hidden="true"
-          />
+        <div className="fixed inset-0 z-[44] lg:hidden">
+          <div className="absolute inset-0 animate-fade bg-scrim" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
           <div
             ref={drawerRef}
+            id="app-nav"
             role="dialog"
             aria-modal="true"
             aria-label={`${area} navigation`}
-            className="absolute inset-y-0 left-0 w-[17rem] max-w-[85vw] border-r border-border bg-bg-surface shadow-lg animate-drawer-in"
+            className="absolute inset-y-0 left-0 z-[45] w-sidebar max-w-[85vw] animate-drawer border-r border-border-strong bg-bg-raised"
           >
-            <button
-              type="button"
+            <IconButton
+              label="Close navigation"
+              icon={<X aria-hidden="true" />}
               onClick={() => setDrawerOpen(false)}
-              aria-label="Close navigation"
-              className="absolute right-2 top-2.5 flex h-9 w-9 items-center justify-center rounded-md text-fg-muted hover:bg-bg-subtle hover:text-fg"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
+              className="absolute right-2 top-2"
+            />
             <SidebarContent {...sidebarProps} onNavigate={() => setDrawerOpen(false)} />
           </div>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile top bar */}
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-bg-surface px-3 lg:hidden">
-          <button
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 lg:px-6">
+          <IconButton
             ref={menuButtonRef}
-            type="button"
+            label="Open navigation"
+            icon={<MenuIcon aria-hidden="true" />}
             onClick={() => setDrawerOpen(true)}
-            aria-label="Open navigation"
             aria-expanded={drawerOpen}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-fg-muted hover:bg-bg-subtle hover:text-fg"
-          >
-            <MenuIcon className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <img src={logoSmall} alt="Aegis" className="logo-img h-5 w-auto" />
-          <span className="rounded-sm border border-border px-1.5 py-px text-2xs font-medium text-fg-subtle">{area}</span>
+            aria-controls="app-nav"
+            className="lg:hidden"
+          />
+          <span className="type-data truncate text-text-muted">{crumbs}</span>
         </header>
 
-        <main ref={mainRef} id="main-content" tabIndex={-1} className="scrollbar-thin flex-1 overflow-y-auto outline-none">
-          <div className={cn('mx-auto w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10', contentWidth)}>
+        <main ref={mainRef} id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto">
+          <div className="w-full max-w-content px-4 pb-12 pt-8 lg:px-6">
             <Outlet />
           </div>
         </main>

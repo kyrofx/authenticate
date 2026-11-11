@@ -1,18 +1,23 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MonitorSmartphone, LogOut } from 'lucide-react';
 import {
   Badge,
   Button,
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
+  Panel,
+  PanelHead,
+  PanelTitle,
   ConfirmDialog,
+  EmptyState,
   ErrorState,
   PageHeader,
-  Skeleton,
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+  TableSkeleton,
+  TableMessage,
   toast,
 } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -31,9 +36,9 @@ export function SessionsPage() {
     mutationFn: (id: string) => api.auth.revokeSession(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sessions'] });
-      toast.success('Session revoked', { description: 'That device has been signed out.' });
+      toast.success('Session revoked.', { description: 'That device is signed out.' });
     },
-    onError: (err) => toast.error('Could not revoke the session', { description: getErrorMessage(err, 'Try again.') }),
+    onError: (err) => toast.error('The session was not revoked.', { description: getErrorMessage(err, 'Try again.') }),
   });
 
   const revokeAllMutation = useMutation({
@@ -41,114 +46,108 @@ export function SessionsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sessions'] });
       setConfirmRevokeAll(false);
-      toast.success('Other sessions revoked', { description: 'Only this device is still signed in.' });
+      toast.success('Other sessions revoked.', { description: 'Only this device is still signed in.' });
     },
     onError: (err) => {
       setConfirmRevokeAll(false);
-      toast.error('Could not revoke the other sessions', { description: getErrorMessage(err, 'Try again.') });
+      toast.error('The other sessions were not revoked.', { description: getErrorMessage(err, 'Try again.') });
     },
   });
 
   const otherSessionCount = sessions?.filter((s) => !s.isCurrent).length || 0;
+  const sessionWord = otherSessionCount === 1 ? 'session' : 'sessions';
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Sessions" description="Devices and browsers that are signed in to your account." />
-
-      <Card>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle>Active sessions</CardTitle>
-            <CardDescription>
-              {isLoading
-                ? 'Checking where you are signed in.'
-                : sessions?.length === 1
-                  ? 'You have 1 active session'
-                  : `You have ${sessions?.length || 0} active sessions`}
-            </CardDescription>
-          </div>
-          {otherSessionCount > 0 && (
-            <Button variant="secondary" size="sm" icon={<LogOut />} onClick={() => setConfirmRevokeAll(true)}>
-              Revoke all other sessions
+      <PageHeader
+        title="Sessions"
+        actions={
+          otherSessionCount > 0 && (
+            <Button variant="danger" onClick={() => setConfirmRevokeAll(true)}>
+              Sign out {otherSessionCount} other {sessionWord}
             </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <ul className="space-y-2" aria-hidden="true">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <li key={i} className="flex items-center gap-3 rounded-md border border-border-muted p-3">
-                  <Skeleton className="h-9 w-9" />
-                  <div className="flex-1 space-y-1.5">
-                    <Skeleton className="h-3.5 w-2/3" />
-                    <Skeleton className="h-3 w-1/2" />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : isError ? (
-            <ErrorState title="Your sessions did not load" onRetry={() => refetch()} isRetrying={isFetching} />
-          ) : (
-            <ul className="space-y-2">
-              {sessions?.map((session) => {
+          )
+        }
+      />
+
+      <Panel aria-busy={isLoading || undefined}>
+        <PanelHead>
+          <PanelTitle>Active sessions</PanelTitle>
+          {sessions && <span className="type-data text-text-muted">{sessions.length} active</span>}
+        </PanelHead>
+        <Table className="min-w-[720px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Device</TableHead>
+              <TableHead>IP address</TableHead>
+              <TableHead>Last used</TableHead>
+              <TableHead actions>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeleton columns={4} rows={3} />
+            ) : isError ? (
+              <TableMessage columns={4}>
+                <ErrorState
+                  message="Sessions could not be loaded. The server did not respond."
+                  onRetry={() => refetch()}
+                  isRetrying={isFetching}
+                />
+              </TableMessage>
+            ) : !sessions || sessions.length === 0 ? (
+              <TableMessage columns={4}>
+                <EmptyState message="No active sessions." />
+              </TableMessage>
+            ) : (
+              sessions.map((session) => {
                 const revoking = revokeSessionMutation.isPending && revokeSessionMutation.variables === session.id;
                 return (
-                  <li
-                    key={session.id}
-                    className="flex flex-col gap-3 rounded-md border border-border-muted bg-bg-subtle p-3 sm:flex-row sm:items-center"
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-bg-surface text-fg-muted"
-                        aria-hidden="true"
-                      >
-                        <MonitorSmartphone className="h-4 w-4" />
+                  <TableRow key={session.id}>
+                    <TableCell className="max-w-[360px]">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate" title={session.userAgent || undefined}>
+                          {session.userAgent || 'Unknown device'}
+                        </span>
+                        {session.isCurrent && <Badge>This device</Badge>}
                       </span>
-                      <div className="min-w-0">
-                        <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
-                          <span className="break-words">{session.userAgent || 'Unknown device'}</span>
-                          {session.isCurrent && <Badge variant="default">This device</Badge>}
-                        </p>
-                        <p className="mt-0.5 text-xs text-fg-muted">
-                          Last used {formatDateTime(session.lastUsedAt)}
-                          {session.ipAddress && (
-                            <>
-                              <span className="text-fg-subtle"> from </span>
-                              <span className="font-mono">{session.ipAddress}</span>
-                            </>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    {!session.isCurrent && (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="shrink-0 self-start sm:self-center"
-                        onClick={() => revokeSessionMutation.mutate(session.id)}
-                        isLoading={revoking}
-                        disabled={revokeSessionMutation.isPending && !revoking}
-                        aria-label={`Revoke session from ${session.ipAddress || 'unknown address'}`}
-                      >
-                        Revoke
-                      </Button>
-                    )}
-                  </li>
+                    </TableCell>
+                    <TableCell className="type-data">{session.ipAddress || 'Unknown'}</TableCell>
+                    <TableCell className="type-data text-text-muted">{formatDateTime(session.lastUsedAt)}</TableCell>
+                    <TableCell actions>
+                      {!session.isCurrent && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => revokeSessionMutation.mutate(session.id)}
+                          isLoading={revoking}
+                          loadingLabel="Revoking"
+                          disabled={revokeSessionMutation.isPending && !revoking}
+                          aria-label={`Revoke session from ${session.ipAddress || 'unknown address'}`}
+                        >
+                          Revoke session
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
                 );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+              })
+            )}
+          </TableBody>
+        </Table>
+      </Panel>
 
       <ConfirmDialog
         isOpen={confirmRevokeAll}
         onClose={() => setConfirmRevokeAll(false)}
         onConfirm={() => revokeAllMutation.mutate()}
-        title="Revoke all other sessions?"
-        description={`${otherSessionCount} other ${otherSessionCount === 1 ? 'session' : 'sessions'} will be signed out. This device stays signed in.`}
-        confirmLabel="Revoke other sessions"
-        destructive
+        title={`Sign out ${otherSessionCount} other ${sessionWord}`}
+        description="Those devices will need to sign in again. This device stays signed in."
+        confirmLabel={`Sign out ${otherSessionCount} ${sessionWord}`}
+        confirmingLabel="Signing out"
+        tone="danger"
         isLoading={revokeAllMutation.isPending}
       />
     </div>

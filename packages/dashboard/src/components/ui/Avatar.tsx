@@ -4,22 +4,22 @@ export interface AvatarProps {
   src?: string | null;
   /** Used for the fallback initial. */
   name?: string | null;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** md 24px (kn-avatar), lg 32px (kn-avatar-lg). xl 48px is for the profile photo only. */
+  size?: 'md' | 'lg' | 'xl';
   className?: string;
 }
 
 const sizes = {
-  sm: 'h-7 w-7 text-xs',
-  md: 'h-8 w-8 text-sm',
-  lg: 'h-10 w-10 text-base',
-  xl: 'h-16 w-16 text-2xl',
+  md: 'h-6 w-6 text-label',
+  lg: 'h-8 w-8 text-small',
+  xl: 'h-12 w-12 text-h3',
 };
 
 export function Avatar({ src, name, size = 'md', className }: AvatarProps) {
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-md border border-border bg-bg-subtle font-medium text-fg-muted',
+        'inline-grid shrink-0 select-none place-items-center overflow-hidden rounded-full bg-bg-selected font-sans font-medium uppercase tracking-normal text-text',
         sizes[size],
         className
       )}

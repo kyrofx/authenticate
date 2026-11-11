@@ -72,6 +72,7 @@ import { getTurnstileSettings } from '../services/app-settings.service.js';
 import { revokeAllUserOidcGrants } from '../oidc/adapter.js';
 import { passwordSchema } from '../utils/password.js';
 import { getDb } from '../db/index.js';
+import { THEME_COOKIE_NAME } from '../utils/theme.js';
 
 const router = Router();
 
@@ -168,6 +169,32 @@ router.get('/turnstile', (_req: Request, res: Response) => {
     enabled: settings.enabled,
     siteKey: settings.enabled ? settings.siteKey : null,
   });
+});
+
+// Remember the interface theme. The choice lives in one cookie, `kn_theme`,
+// that every KyroNET tool and Aegis read, so the sign-in page opens in the
+// theme the person was just using. It is deliberately readable by scripts
+// (not HttpOnly) and carries nothing but `dark` or `light`. Set
+// THEME_COOKIE_DOMAIN to the parent domain the tools share (for example
+// `kyro.dog`) to share it across them; unset, it is scoped to this host.
+const themeSchema = z.object({ theme: z.enum(['dark', 'light']) });
+
+router.post('/theme', (req: Request, res: Response) => {
+  const parsed = themeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Theme must be dark or light.' });
+    return;
+  }
+
+  res.cookie(THEME_COOKIE_NAME, parsed.data.theme, {
+    path: '/',
+    maxAge: 365 * 24 * 60 * 60 * 1000,
+    sameSite: 'lax',
+    httpOnly: false,
+    secure: config.isProd && !config.INSECURE_COOKIES,
+    ...(config.THEME_COOKIE_DOMAIN ? { domain: config.THEME_COOKIE_DOMAIN } : {}),
+  });
+  res.status(204).send();
 });
 
 // Validate an invite code
@@ -391,7 +418,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
     const turnstile = getTurnstileSettings();
     if (turnstile.enabled) {
       if (!data.turnstileToken) {
-        res.status(400).json({ error: 'Captcha verification required' });
+        res.status(400).json({ error: 'Complete the captcha check, then sign in again.' });
         return;
       }
       try {
@@ -407,12 +434,12 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
         const verifyData = await verifyRes.json() as { success: boolean; 'error-codes'?: string[] };
         if (!verifyData.success) {
           console.error('Turnstile verification failed:', JSON.stringify(verifyData));
-          res.status(400).json({ error: 'Captcha verification failed' });
+          res.status(400).json({ error: 'The captcha check failed. Try again.' });
           return;
         }
       } catch (err) {
         console.error('Turnstile verification error:', err);
-        res.status(400).json({ error: 'Captcha verification failed' });
+        res.status(400).json({ error: 'The captcha check failed. Try again.' });
         return;
       }
     }
@@ -425,7 +452,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
         ipAddress: ipAddress || undefined,
         userAgent: userAgent || undefined,
       });
-      res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ error: 'Email or password is incorrect. Check both and try again.' });
       return;
     }
 
@@ -437,7 +464,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
         ipAddress: ipAddress || undefined,
         userAgent: userAgent || undefined,
       });
-      res.status(401).json({ error: 'Account disabled' });
+      res.status(401).json({ error: 'This account is disabled. Ask an accounts administrator.' });
       return;
     }
 
@@ -489,7 +516,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
         });
       }
 
-      res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ error: 'Email or password is incorrect. Check both and try again.' });
       return;
     }
 
@@ -505,7 +532,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
         userAgent: userAgent || undefined,
       });
       res.status(403).json({
-        error: 'Please verify your email address before signing in',
+        error: 'Verify your email address before signing in. Check your inbox for the link.',
         code: 'email_verification_required',
       });
       return;
@@ -552,7 +579,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
           });
         }
 
-        res.status(401).json({ error: 'Invalid two-factor code' });
+        res.status(401).json({ error: 'That code is not valid. Enter the current code from your app.' });
         return;
       }
     }

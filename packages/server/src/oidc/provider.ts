@@ -42,9 +42,10 @@ interface ProviderPage {
 // sign-out, protocol errors) with the same template, tokens and CSP nonce as
 // the other hosted pages.
 function renderProviderPage(ctx: { res: unknown }, page: ProviderPage): Promise<string> {
-  const cspNonce = ((ctx.res as { locals?: { cspNonce?: string } })?.locals?.cspNonce) || '';
+  const locals = (ctx.res as { locals?: { cspNonce?: string; theme?: string } })?.locals;
   return ejs.renderFile(PROVIDER_PAGE_TEMPLATE, {
-    cspNonce,
+    cspNonce: locals?.cspNonce || '',
+    theme: locals?.theme === 'light' ? 'light' : 'dark',
     lede: undefined,
     tone: 'default',
     error: undefined,
@@ -266,9 +267,9 @@ export async function createOidcProvider(): Promise<Provider> {
         mask: '****-****',
         successSource: async (ctx) => {
           ctx.body = await renderProviderPage(ctx, {
-            title: 'Device authorized',
-            heading: 'Device authorized',
-            lede: 'Your device is now signed in. You can close this window and return to it.',
+            title: 'Device connected',
+            heading: 'Device connected',
+            lede: 'You can return to it.',
             tone: 'success',
           });
         },
@@ -297,7 +298,7 @@ export async function createOidcProvider(): Promise<Provider> {
             formHtml: form,
             actions: [
               { label: 'Cancel', formId: 'op.deviceConfirmForm', name: 'abort', value: 'yes' },
-              { label: 'Continue', formId: 'op.deviceConfirmForm', primary: true, autofocus: true },
+              { label: 'Connect device', formId: 'op.deviceConfirmForm', primary: true, autofocus: true },
             ],
             fineprint: 'If you did not start this, or the codes do not match, cancel and close this window.',
           });
@@ -325,8 +326,8 @@ export async function createOidcProvider(): Promise<Provider> {
         logoutSource: async (ctx, form) => {
           ctx.body = await renderProviderPage(ctx, {
             title: 'Sign out',
-            heading: 'Sign out of Aegis?',
-            lede: 'This ends your single sign-on session. Applications you are already using may keep you signed in until their own session expires.',
+            heading: 'Sign out of Aegis',
+            lede: 'This ends your Aegis session. Applications you are already using may keep you signed in until their own session expires.',
             formHtml: form,
             actions: [
               { label: 'Stay signed in', formId: 'op.logoutForm' },
@@ -338,7 +339,7 @@ export async function createOidcProvider(): Promise<Provider> {
           ctx.body = await renderProviderPage(ctx, {
             title: 'Signed out',
             heading: 'Signed out',
-            lede: 'You have been signed out. You can close this window.',
+            lede: 'You can close this window.',
             tone: 'success',
           });
         },
@@ -485,12 +486,12 @@ export async function createOidcProvider(): Promise<Provider> {
     renderError: async (ctx, out, _error) => {
       ctx.type = 'html';
       ctx.body = await renderProviderPage(ctx, {
-        title: 'Sign-in error',
-        heading: 'This request could not be completed',
-        lede: out.error_description || 'An error occurred while processing the authentication request.',
+        title: 'Request failed',
+        heading: 'This request could not be completed.',
+        lede: out.error_description || 'The sign-in request could not be processed.',
         tone: 'error',
         errorCode: out.error || undefined,
-        fineprint: 'Go back to the application and try again. If it keeps happening, contact its administrator.',
+        fineprint: 'Go back to the application and try again.',
       });
     },
 

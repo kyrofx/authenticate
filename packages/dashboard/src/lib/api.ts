@@ -138,6 +138,13 @@ export const api = {
       request<{ message: string }>('/auth/resend-verification', {
         method: 'POST',
       }),
+
+    // Persists the KyroNET theme. The server answers 204 and sets the kn_theme cookie.
+    setTheme: (theme: 'dark' | 'light') =>
+      request<void>('/auth/theme', {
+        method: 'POST',
+        body: JSON.stringify({ theme }),
+      }),
   },
 
   admin: {

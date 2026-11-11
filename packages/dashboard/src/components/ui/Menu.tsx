@@ -41,10 +41,11 @@ export interface MenuProps {
 }
 
 /**
- * Dropdown menu rendered in a portal so table and card overflow never clips
- * it. Arrow keys move, Home/End jump, Escape closes and returns focus.
+ * kn-menu: bg-raised with a border-strong edge, 36px items. Rendered in a
+ * portal so table and panel overflow never clips it. Arrow keys move,
+ * Home/End jump, Enter activates, Escape closes and returns focus.
  */
-export function Menu({ label, items, trigger, align = 'end', side = 'bottom', width = 208 }: MenuProps) {
+export function Menu({ label, items, trigger, align = 'end', side = 'bottom', width = 184 }: MenuProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -162,11 +163,11 @@ export function Menu({ label, items, trigger, align = 'end', side = 'bottom', wi
               width,
               visibility: pos ? 'visible' : 'hidden',
             }}
-            className="fixed z-[55] rounded-lg border border-border bg-bg-elevated p-1 shadow-md animate-menu-in"
+            className="fixed z-[46] grid animate-enter rounded-md border border-border-strong bg-bg-raised py-1 text-left"
           >
             {items.map((item) => (
               <div key={item.id} role="none">
-                {item.separated && <div className="my-1 border-t border-border-muted" role="separator" />}
+                {item.separated && <div className="my-1 border-t" role="separator" />}
                 <button
                   type="button"
                   role="menuitem"
@@ -176,22 +177,12 @@ export function Menu({ label, items, trigger, align = 'end', side = 'bottom', wi
                     item.onSelect();
                   }}
                   className={cn(
-                    'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors duration-fast',
-                    'focus-visible:bg-bg-subtle focus-visible:outline-none hover:bg-bg-subtle disabled:opacity-50',
-                    item.tone === 'danger' ? 'text-error' : 'text-fg'
+                    'flex h-row w-full items-center gap-2 whitespace-nowrap px-3 text-left',
+                    'hover:bg-bg-hover focus-visible:bg-bg-hover disabled:text-text-subtle',
+                    item.tone === 'danger' ? 'text-danger' : 'text-text'
                   )}
                 >
-                  {item.icon && (
-                    <span
-                      className={cn(
-                        'shrink-0 [&>svg]:h-4 [&>svg]:w-4',
-                        item.tone === 'danger' ? 'text-error' : 'text-fg-muted'
-                      )}
-                      aria-hidden="true"
-                    >
-                      {item.icon}
-                    </span>
-                  )}
+                  {item.icon && <span aria-hidden="true">{item.icon}</span>}
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 </button>
               </div>

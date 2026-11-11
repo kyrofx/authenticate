@@ -26,6 +26,7 @@ import publicApiRoutes from './routes/public-api.routes.js';
 import { createInteractionRoutes } from './routes/interaction.routes.js';
 import { getInviteByCode, isInviteValid, completeEmailVerification } from './services/invite.service.js';
 import { getCorsOriginsSetting, isOriginAllowed } from './services/app-settings.service.js';
+import { themeFromRequest } from './utils/theme.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -97,9 +98,9 @@ async function main() {
                 "'self'",
                 "'unsafe-inline'",
                 (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`,
-                'https://fonts.googleapis.com',
               ],
-              fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+              // Fonts are the KyroNET files served from this origin.
+              fontSrc: ["'self'", 'data:'],
               imgSrc: ["'self'", 'data:', 'https:'],
               scriptSrc: [
                 "'self'",
@@ -160,6 +161,14 @@ async function main() {
   );
 
   app.use(cookieParser());
+
+  // Interface theme for server-rendered pages, from the shared kn_theme
+  // cookie. Templates write it onto <html data-theme>, so no script runs
+  // before first paint and the page does not flash.
+  app.use((req, res, next) => {
+    res.locals.theme = themeFromRequest(req);
+    next();
+  });
 
   // Compatibility alias: some clients are hardcoded to /userinfo while oidc-provider
   // serves UserInfo at /me by default.
@@ -262,7 +271,7 @@ async function main() {
     }
     const found = getInviteByCode(code);
     if (!found || !isInviteValid(found).valid) {
-      res.render('register', { inviteCode: null, invite: null, error: 'Invalid or expired invite code' });
+      res.render('register', { inviteCode: null, invite: null, error: 'That invite code is not valid or has expired. Check the code and try again.' });
       return;
     }
     res.render('register', {
@@ -357,9 +366,9 @@ async function main() {
 
     res.status(500).render('error', {
       statusCode: 500,
-      title: 'Internal Server Error',
-      message: 'The server encountered an unexpected error while processing your request.',
-      detail: 'Please try again later. If the problem persists, contact your administrator.',
+      title: 'Something went wrong',
+      message: 'The server could not process this request.',
+      detail: 'Try again later. If it keeps happening, contact an accounts administrator.',
       retryUrl: null,
     });
   });

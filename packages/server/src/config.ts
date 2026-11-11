@@ -46,6 +46,14 @@ const envSchema = z.object({
 
   // Reverse-proxy trust. See resolveTrustProxy() below.
   TRUST_PROXY: z.string().optional(),
+
+  // Parent domain for the shared `kn_theme` cookie (e.g. `kyro.dog`). Unset:
+  // the cookie is scoped to this host only.
+  THEME_COOKIE_DOMAIN: z
+    .string()
+    .regex(/^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i, 'must be a bare domain name')
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
 });
 
 export type TrustProxySetting = false | number | string[];

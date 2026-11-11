@@ -1,137 +1,187 @@
+/*
+ * Tailwind is pointed at KyroNET's tokens and nothing else.
+ *
+ * `theme` (not `theme.extend`) is overridden for colour, spacing, radius, type,
+ * weight and motion, so a class outside the system generates no CSS. The
+ * kyronet-guard plugin in vite.config.ts then fails the build on any such
+ * class, which is what keeps off-scale values from slipping in.
+ *
+ * Naming is utility + token name, one to one with design/kyronet/tokens.json:
+ *   bg-bg, bg-bg-raised, bg-bg-inset, bg-bg-hover, bg-bg-selected
+ *   border-border (hairline), border-border-strong (control edge)
+ *   text-text, text-text-muted, text-text-subtle
+ *   bg-accent, hover:bg-accent-hover, text-accent-text, bg-accent-subtle, text-on-accent
+ *   text-success | warning | danger | info, bg-danger, text-on-danger
+ *   p-4 = --space-4, rounded-md = --radius-md, h-control-md, h-row, w-sidebar
+ *   text-h1 | h2 | h3 | lead | body | small | label | data | code
+ */
+
+const token = (name) => `var(--${name})`;
+
+const colors = {
+  transparent: 'transparent',
+  current: 'currentColor',
+  inherit: 'inherit',
+  bg: token('bg'),
+  'bg-raised': token('bg-raised'),
+  'bg-inset': token('bg-inset'),
+  'bg-hover': token('bg-hover'),
+  'bg-selected': token('bg-selected'),
+  border: token('border'),
+  'border-strong': token('border-strong'),
+  text: token('text'),
+  'text-muted': token('text-muted'),
+  'text-subtle': token('text-subtle'),
+  accent: token('accent'),
+  'accent-hover': token('accent-hover'),
+  'accent-text': token('accent-text'),
+  'accent-subtle': token('accent-subtle'),
+  'on-accent': token('on-accent'),
+  focus: token('focus'),
+  success: token('success'),
+  warning: token('warning'),
+  danger: token('danger'),
+  'danger-hover': token('danger-hover'),
+  'on-danger': token('on-danger'),
+  info: token('info'),
+  // The scrim under dialogs and the drawer: bg at 70%, no blur.
+  scrim: 'color-mix(in srgb, var(--bg) 70%, transparent)',
+};
+
+// The 4px grid. 0.5 (2px) and px exist for optical alignment only, as in
+// kyronet.css (chip padding, toggle thumb, icon baselines).
+const spacing = {
+  0: '0',
+  px: '1px',
+  0.5: '2px',
+  1: token('space-1'),
+  2: token('space-2'),
+  3: token('space-3'),
+  4: token('space-4'),
+  6: token('space-6'),
+  8: token('space-8'),
+  12: token('space-12'),
+  16: token('space-16'),
+  24: token('space-24'),
+};
+
+// Named sizes from the system, available to h-, w-, min-h-, min-w-, size-.
+const sizes = {
+  'control-sm': token('control-sm'),
+  'control-md': token('control-md'),
+  'control-lg': token('control-lg'),
+  row: token('row'),
+  icon: token('icon'),
+  sidebar: token('sidebar'),
+};
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
-  darkMode: 'class',
+  corePlugins: {
+    // The system has no shadows, rings, blur or gradients.
+    boxShadow: false,
+    boxShadowColor: false,
+    dropShadow: false,
+    ringWidth: false,
+    ringColor: false,
+    ringOpacity: false,
+    ringOffsetWidth: false,
+    ringOffsetColor: false,
+    blur: false,
+    backdropBlur: false,
+    backdropFilter: false,
+    gradientColorStops: false,
+    backgroundImage: false,
+  },
   theme: {
+    colors,
+    spacing,
+    borderRadius: {
+      none: token('radius-none'),
+      sm: token('radius-sm'),
+      md: token('radius-md'),
+      lg: token('radius-lg'),
+      full: token('radius-full'),
+    },
+    borderWidth: {
+      DEFAULT: token('stroke'),
+      0: '0',
+      2: token('stroke-strong'),
+    },
+    fontFamily: {
+      sans: [token('font-sans')],
+      mono: [token('font-mono')],
+    },
+    // KyroNET text styles. Heading sizes carry their weight and tracking.
+    fontSize: {
+      h1: ['40px', { lineHeight: '44px', letterSpacing: '-0.03em', fontWeight: '600' }],
+      'h1-sm': ['32px', { lineHeight: '36px', letterSpacing: '-0.03em', fontWeight: '600' }],
+      h2: ['24px', { lineHeight: '30px', letterSpacing: '-0.02em', fontWeight: '600' }],
+      h3: ['16px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+      lead: ['16px', { lineHeight: '24px' }],
+      body: ['14px', { lineHeight: '20px' }],
+      small: ['13px', { lineHeight: '18px' }],
+      label: ['11px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '500' }],
+      data: ['13px', { lineHeight: '18px' }],
+      code: ['13px', { lineHeight: '20px' }],
+      'code-input': ['20px', { lineHeight: '24px', letterSpacing: '0.3em', fontWeight: '500' }],
+    },
+    fontWeight: {
+      normal: '400',
+      medium: '500',
+      semibold: '600',
+    },
+    letterSpacing: {
+      normal: '0',
+    },
+    transitionDuration: {
+      DEFAULT: '80ms',
+      80: '80ms',
+      120: '120ms',
+    },
+    transitionTimingFunction: {
+      DEFAULT: 'cubic-bezier(0.2, 0, 0, 1)',
+    },
+    // Enter only, once, 120ms. Nothing loops.
+    keyframes: {
+      enter: {
+        from: { opacity: '0', transform: 'translateY(4px)' },
+        to: { opacity: '1', transform: 'translateY(0)' },
+      },
+      fade: {
+        from: { opacity: '0' },
+        to: { opacity: '1' },
+      },
+      drawer: {
+        from: { transform: 'translateX(-100%)' },
+        to: { transform: 'translateX(0)' },
+      },
+    },
+    animation: {
+      enter: 'enter 120ms cubic-bezier(0.2, 0, 0, 1)',
+      fade: 'fade 120ms cubic-bezier(0.2, 0, 0, 1)',
+      drawer: 'drawer 120ms cubic-bezier(0.2, 0, 0, 1)',
+    },
+    maxWidth: {
+      none: 'none',
+      full: '100%',
+      content: token('content'),
+      measure: token('measure'),
+      // Component widths taken from kyronet.css.
+      dialog: '480px',
+      'dialog-lg': '640px',
+      auth: '400px',
+      toast: '360px',
+    },
     extend: {
-      colors: {
-        bg: {
-          base: 'var(--bg-base)',
-          surface: 'var(--bg-surface)',
-          elevated: 'var(--bg-elevated)',
-          subtle: 'var(--bg-subtle)',
-          inset: 'var(--bg-inset)',
-          overlay: 'var(--bg-overlay)',
-        },
-        fg: {
-          DEFAULT: 'var(--fg-default)',
-          muted: 'var(--fg-muted)',
-          subtle: 'var(--fg-subtle)',
-        },
-        border: {
-          DEFAULT: 'var(--border-default)',
-          default: 'var(--border-default)',
-          muted: 'var(--border-muted)',
-          strong: 'var(--border-strong)',
-          focus: 'var(--border-focus)',
-        },
-        accent: {
-          DEFAULT: 'var(--accent)',
-          hover: 'var(--accent-hover)',
-          active: 'var(--accent-active)',
-          muted: 'var(--accent-muted)',
-          border: 'var(--accent-border)',
-          text: 'var(--accent-text)',
-          fg: 'var(--accent-fg)',
-        },
-        success: {
-          DEFAULT: 'var(--success)',
-          muted: 'var(--success-muted)',
-          border: 'var(--success-border)',
-        },
-        warning: {
-          DEFAULT: 'var(--warning)',
-          muted: 'var(--warning-muted)',
-          border: 'var(--warning-border)',
-        },
-        error: {
-          DEFAULT: 'var(--error)',
-          muted: 'var(--error-muted)',
-          border: 'var(--error-border)',
-          solid: 'var(--error-solid)',
-          'solid-hover': 'var(--error-solid-hover)',
-          'solid-fg': 'var(--error-solid-fg)',
-        },
-        info: {
-          DEFAULT: 'var(--info)',
-          muted: 'var(--info-muted)',
-          border: 'var(--info-border)',
-        },
-      },
-      fontFamily: {
-        serif: ['Instrument Serif', 'Iowan Old Style', 'Georgia', 'serif'],
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
-        mono: ['JetBrains Mono', 'ui-monospace', 'SF Mono', 'Menlo', 'monospace'],
-      },
-      // One scale for the whole product. 14px is the UI base; the serif is
-      // reserved for xl and up, where it is set tight.
-      fontSize: {
-        '2xs': ['0.6875rem', { lineHeight: '1rem' }],
-        xs: ['0.75rem', { lineHeight: '1rem' }],
-        sm: ['0.875rem', { lineHeight: '1.25rem' }],
-        base: ['1rem', { lineHeight: '1.5rem' }],
-        lg: ['1.125rem', { lineHeight: '1.625rem' }],
-        xl: ['1.375rem', { lineHeight: '1.75rem' }],
-        '2xl': ['1.75rem', { lineHeight: '2rem' }],
-        '3xl': ['2.125rem', { lineHeight: '2.375rem' }],
-        '4xl': ['2.75rem', { lineHeight: '2.875rem' }],
-      },
-      borderRadius: {
-        none: '0',
-        sm: 'var(--radius-sm)',
-        DEFAULT: 'var(--radius-md)',
-        md: 'var(--radius-md)',
-        lg: 'var(--radius-lg)',
-        xl: 'var(--radius-xl)',
-      },
-      boxShadow: {
-        sm: 'var(--shadow-sm)',
-        DEFAULT: 'var(--shadow-md)',
-        md: 'var(--shadow-md)',
-        lg: 'var(--shadow-lg)',
-      },
-      transitionDuration: {
-        fast: '100ms',
-        normal: '160ms',
-        slow: '260ms',
-      },
-      transitionTimingFunction: {
-        DEFAULT: 'cubic-bezier(0.2, 0, 0, 1)',
-      },
-      keyframes: {
-        'fade-in': {
-          from: { opacity: '0' },
-          to: { opacity: '1' },
-        },
-        'pop-in': {
-          from: { opacity: '0', transform: 'translateY(6px) scale(0.985)' },
-          to: { opacity: '1', transform: 'translateY(0) scale(1)' },
-        },
-        'menu-in': {
-          from: { opacity: '0', transform: 'translateY(-4px)' },
-          to: { opacity: '1', transform: 'translateY(0)' },
-        },
-        'toast-in': {
-          from: { opacity: '0', transform: 'translateY(8px)' },
-          to: { opacity: '1', transform: 'translateY(0)' },
-        },
-        'drawer-in': {
-          from: { transform: 'translateX(-100%)' },
-          to: { transform: 'translateX(0)' },
-        },
-        shimmer: {
-          '0%': { backgroundPosition: '200% 0' },
-          '100%': { backgroundPosition: '-200% 0' },
-        },
-      },
-      animation: {
-        'fade-in': 'fade-in 160ms cubic-bezier(0.2, 0, 0, 1)',
-        'pop-in': 'pop-in 200ms cubic-bezier(0.2, 0, 0, 1)',
-        'menu-in': 'menu-in 120ms cubic-bezier(0.2, 0, 0, 1)',
-        'toast-in': 'toast-in 220ms cubic-bezier(0.2, 0, 0, 1)',
-        'drawer-in': 'drawer-in 240ms cubic-bezier(0.2, 0, 0, 1)',
-        shimmer: 'shimmer 1.6s linear infinite',
-      },
+      // Room for a trailing action inside an input (kn-input-wrap).
+      padding: { 'control-lg': token('control-lg') },
+      height: sizes,
+      minHeight: { ...spacing, ...sizes },
+      width: sizes,
+      minWidth: { ...spacing, ...sizes },
+      size: sizes,
     },
   },
   plugins: [],
