@@ -5,12 +5,13 @@ import path from 'path';
 import fs from 'fs';
 import { nanoid } from 'nanoid';
 import {
-  createUser,
+  hashPassword,
+  insertUser,
+  setPasswordHash,
   getUserByEmail,
   getUserByVerificationToken,
-  verifyEmail,
   verifyPassword,
-  updatePassword,
+  isEmailVerificationPending,
   recordFailedLogin,
   recordSuccessfulLogin,
   isUserLocked,
@@ -22,6 +23,8 @@ import {
   getInviteByCode,
   isInviteValid,
   useInvite,
+  completeEmailVerification,
+  InviteError,
 } from '../services/invite.service.js';
 import {
   generateTotpSecret,
@@ -48,7 +51,7 @@ import {
 import {
   createPasswordResetToken,
   validatePasswordResetToken,
-  markTokenUsed,
+  claimPasswordResetToken,
 } from '../services/password-reset.service.js';
 import { createAuditLog } from '../services/audit.service.js';
 import { recordLoginEvent } from '../services/analytics.service.js';
@@ -67,6 +70,8 @@ import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
 import { revokeAllUserOidcGrants } from '../oidc/adapter.js';
+import { passwordSchema } from '../utils/password.js';
+import { getDb } from '../db/index.js';
 
 const router = Router();
 
@@ -108,16 +113,6 @@ const avatarUpload = multer({
     }
   },
 });
-
-const passwordSchema = z.string().min(8).max(128).refine(
-  (pw) => {
-    const hasUpper = /[A-Z]/.test(pw);
-    const hasLower = /[a-z]/.test(pw);
-    const hasDigit = /[0-9]/.test(pw);
-    return hasUpper && hasLower && hasDigit;
-  },
-  { message: 'Password must contain at least one uppercase letter, one lowercase letter, and one digit' }
-);
 
 // Bound every auth field. Argon2id hashes the entire password input
 // (memory=64MB, time=3, parallelism=4), so without a cap an attacker can
@@ -224,24 +219,46 @@ router.post('/register', authRateLimit, async (req: Request, res: Response) => {
     }
 
     // If invite is email-locked, verify it matches
+    const emailLocked = Boolean(invite.email);
     if (invite.email && invite.email.normalize('NFC').toLowerCase() !== data.email.normalize('NFC').toLowerCase()) {
       res.status(400).json({ error: 'This invite is for a different email address' });
       return;
     }
 
-    const user = await createUser(data.email, data.password);
-
-    // Update profile fields if provided
-    if (data.username || data.displayName || data.firstName || data.lastName) {
-      updateUserProfile(user.id, {
-        username: data.username,
-        display_name: data.displayName,
-        first_name: data.firstName,
-        last_name: data.lastName,
-      });
+    if (getUserByEmail(data.email)) {
+      res.status(409).json({ error: 'Email already registered' });
+      return;
     }
 
-    useInvite(invite.id, user.id);
+    // Argon2 is the only asynchronous step. Everything that follows runs in
+    // one synchronous SQLite transaction: the invite is claimed with a
+    // conditional UPDATE and the user row is inserted in the same unit, so a
+    // request that loses the race for the last invite use rolls back and
+    // leaves no account behind. (Previously the validity check above ran
+    // before the hash and the invite was consumed in a separate transaction
+    // after the user already existed.)
+    const passwordHash = await hashPassword(data.password);
+
+    const user = getDb().transaction(() => {
+      // An email-locked invite only proves someone typed the right address.
+      // Such accounts cannot sign in, and receive none of the invite's roles
+      // or client authorizations, until the mailbox is verified.
+      const created = insertUser(data.email, passwordHash, {
+        emailVerificationRequired: emailLocked,
+      });
+
+      if (data.username || data.displayName || data.firstName || data.lastName) {
+        updateUserProfile(created.id, {
+          username: data.username,
+          display_name: data.displayName,
+          first_name: data.firstName,
+          last_name: data.lastName,
+        });
+      }
+
+      useInvite(invite.id, created.id, { deferGrants: emailLocked });
+      return created;
+    })();
 
     await sendVerificationEmail(
       user.email,
@@ -251,17 +268,25 @@ router.post('/register', authRateLimit, async (req: Request, res: Response) => {
     createAuditLog({
       userId: user.id,
       action: 'user.register',
-      details: { inviteId: invite.id },
+      details: { inviteId: invite.id, emailVerificationRequired: emailLocked },
       ipAddress: ipAddress || undefined,
       userAgent: userAgent || undefined,
     });
 
     res.status(201).json({
-      message: 'Registration successful. Please check your email to verify your account.',
+      message: emailLocked
+        ? 'Registration successful. Verify your email address to activate your account; you cannot sign in until you do.'
+        : 'Registration successful. Please check your email to verify your account.',
+      emailVerificationRequired: emailLocked,
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
+    if (error instanceof InviteError) {
+      res.status(400).json({ error: error.message });
       return;
     }
 
@@ -294,7 +319,7 @@ router.get('/verify-email', async (req: Request, res: Response) => {
       return;
     }
 
-    verifyEmail(user.id);
+    completeEmailVerification(user.id);
 
     createAuditLog({
       userId: user.id,
@@ -324,6 +349,33 @@ router.post('/resend-verification', authMiddleware, async (req: Request, res: Re
 
     res.json({ message: 'Verification email sent' });
   } catch (error) {
+    console.error('Resend verification error:', error);
+    res.status(500).json({ error: 'Failed to send verification email' });
+  }
+});
+
+// Unauthenticated resend for accounts that cannot sign in until verified
+// (email-locked invites). Always answers identically so it cannot be used to
+// probe which addresses have accounts.
+router.post('/verification/resend', strictRateLimit, async (req: Request, res: Response) => {
+  try {
+    const data = passwordResetRequestSchema.parse(req.body);
+    const user = getUserByEmail(data.email);
+
+    if (user && !user.is_disabled && !user.email_verified) {
+      const token = regenerateEmailVerification(user.id);
+      await sendVerificationEmail(user.email, token);
+    }
+
+    res.json({
+      message: 'If an unverified account exists for this email, a new verification link has been sent.',
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: 'Invalid input', details: error.errors });
+      return;
+    }
+
     console.error('Resend verification error:', error);
     res.status(500).json({ error: 'Failed to send verification email' });
   }
@@ -441,6 +493,24 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
       return;
     }
 
+    // Accounts created through an email-locked invite stay unusable until
+    // the mailbox is verified. Checked after the password so it reveals
+    // nothing to a caller who does not hold the credentials.
+    if (isEmailVerificationPending(user)) {
+      recordLoginEvent({
+        userId: user.id,
+        success: false,
+        failureReason: 'email_unverified',
+        ipAddress: ipAddress || undefined,
+        userAgent: userAgent || undefined,
+      });
+      res.status(403).json({
+        error: 'Please verify your email address before signing in',
+        code: 'email_verification_required',
+      });
+      return;
+    }
+
     if (user.totp_enabled && user.totp_secret) {
       if (!data.totpCode) {
         res.status(200).json({ requiresTwoFactor: true });
@@ -452,7 +522,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
       const recoveryValid = !totpValid && verifyRecoveryCode(user, data.totpCode);
 
       if (!totpValid && !recoveryValid) {
-        recordFailedLogin(user);
+        const lockout = recordFailedLogin(user);
 
         recordLoginEvent({
           userId: user.id,
@@ -469,6 +539,18 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
           ipAddress: ipAddress || undefined,
           userAgent: userAgent || undefined,
         });
+
+        if (lockout.isLocked && lockout.lockoutDuration) {
+          await sendLockoutNotificationEmail(user.email, lockout.lockoutDuration);
+
+          createAuditLog({
+            userId: user.id,
+            action: 'user.lockout',
+            details: { duration: lockout.lockoutDuration },
+            ipAddress: ipAddress || undefined,
+            userAgent: userAgent || undefined,
+          });
+        }
 
         res.status(401).json({ error: 'Invalid two-factor code' });
         return;
@@ -582,13 +664,33 @@ router.post('/password-reset', strictRateLimit, async (req: Request, res: Respon
       return;
     }
 
-    await updatePassword(result.user.id, data.password);
-    markTokenUsed(result.resetToken.id);
-    invalidateAllUserSessions(result.user.id);
+    // Hash first (the only await), then claim the token and apply every
+    // effect in one synchronous transaction. The claim is a conditional
+    // UPDATE, so of two overlapping requests holding the same token exactly
+    // one proceeds; the other changes nothing.
+    const passwordHash = await hashPassword(data.password);
+
+    const outcome = getDb().transaction(() => {
+      if (!claimPasswordResetToken(result.resetToken.id)) {
+        return null;
+      }
+      setPasswordHash(result.user.id, passwordHash);
+      invalidateAllUserSessions(result.user.id);
+      // Recovering the account must also cut off whoever prompted the
+      // recovery: revoke delegated OIDC grants, refresh tokens and sessions,
+      // not just dashboard sessions.
+      return { grantsRevoked: revokeAllUserOidcGrants(result.user.id) };
+    })();
+
+    if (!outcome) {
+      res.status(400).json({ error: 'Invalid or expired token' });
+      return;
+    }
 
     createAuditLog({
       userId: result.user.id,
       action: 'user.password_reset_complete',
+      details: { grantsRevoked: outcome.grantsRevoked },
       ipAddress: getClientIp(req) || undefined,
       userAgent: getUserAgent(req) || undefined,
     });
@@ -616,12 +718,21 @@ router.post('/password/change', authMiddleware, async (req: Request, res: Respon
       return;
     }
 
-    await updatePassword(user.id, data.newPassword);
-    invalidateOtherSessions(user.id, req.session!.id);
+    const passwordHash = await hashPassword(data.newPassword);
+
+    // Keep this dashboard session, end every other one, and revoke all
+    // delegated OIDC grants and refresh tokens: a password change is how a
+    // user evicts someone who obtained their old credentials or tokens.
+    const grantsRevoked = getDb().transaction(() => {
+      setPasswordHash(user.id, passwordHash);
+      invalidateOtherSessions(user.id, req.session!.id);
+      return revokeAllUserOidcGrants(user.id);
+    })();
 
     createAuditLog({
       userId: user.id,
       action: 'user.password_change',
+      details: { grantsRevoked },
       ipAddress: getClientIp(req) || undefined,
       userAgent: getUserAgent(req) || undefined,
     });

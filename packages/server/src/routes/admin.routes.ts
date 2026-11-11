@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
@@ -70,6 +70,10 @@ import { createAuditLog } from '../services/audit.service.js';
 import { authMiddleware, adminMiddleware } from '../middleware/auth.middleware.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
+import { passwordSchema } from '../utils/password.js';
+import { completeEmailVerification } from '../services/invite.service.js';
+import { revokeUserOidcGrantsForClient } from '../oidc/adapter.js';
+import type { OAuthClient } from '../types/index.js';
 
 const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
 const backgroundsDir = path.resolve(dataDir, 'uploads/backgrounds');
@@ -95,7 +99,22 @@ const backgroundUpload = multer({
         'image/webp': '.webp',
       };
       const ext = allowedExtensions[file.mimetype] || '.png';
-      cb(null, `${req.params.id}-${nanoid(12)}${ext}`);
+      // The name is built from the client row loaded and validated by
+      // requireExistingClient, never from req.params: Express decodes
+      // `%2F..%2F` in a path parameter, so the raw id could carry traversal
+      // segments out of uploads/backgrounds.
+      const client = (req.res?.locals as { client?: OAuthClient } | undefined)?.client;
+      if (!client || !/^[A-Za-z0-9_-]+$/.test(client.id)) {
+        cb(new Error('Client not found'), '');
+        return;
+      }
+      const filename = `${client.id}-${nanoid(12)}${ext}`;
+      const resolved = path.resolve(backgroundsDir, filename);
+      if (path.dirname(resolved) !== backgroundsDir) {
+        cb(new Error('Invalid upload path'), '');
+        return;
+      }
+      cb(null, filename);
     },
   }),
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -120,11 +139,6 @@ const paginationSchema = z.object({
   search: z.string().optional(),
 });
 
-const passwordSchema = z.string().min(8).max(128).refine(
-  (pw) => /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /[0-9]/.test(pw),
-  { message: 'Password must contain at least one uppercase letter, one lowercase letter, and one digit' }
-);
-
 const createUserSchema = z.object({
   email: z.string().email(),
   password: passwordSchema,
@@ -135,6 +149,10 @@ const createUserSchema = z.object({
 const updateUserSchema = z.object({
   isAdmin: z.boolean().optional(),
   isDisabled: z.boolean().optional(),
+  // Administrators can vouch for a mailbox (e.g. when no email provider is
+  // configured). Only `true` is accepted; this also releases any invite
+  // roles/client access that were waiting on verification.
+  emailVerified: z.literal(true).optional(),
 });
 
 const VALID_GRANT_TYPES = [
@@ -355,6 +373,10 @@ router.patch('/users/:id', (req: Request, res: Response) => {
       } else {
         enableUser(user.id);
       }
+    }
+
+    if (data.emailVerified && !user.email_verified) {
+      completeEmailVerification(user.id);
     }
 
     createAuditLog({
@@ -616,13 +638,17 @@ router.delete('/clients/:id/authorizations/:userId', (req: Request, res: Respons
     return;
   }
 
-  revokeUserAuthorizationForClient(client.id, req.params.userId as string);
+  const targetUserId = req.params.userId as string;
+  revokeUserAuthorizationForClient(client.id, targetUserId);
+  // Withdraw what was already issued too: without this the user's existing
+  // grant and refresh tokens for this client keep working until they expire.
+  const grantsRevoked = revokeUserOidcGrantsForClient(targetUserId, client.client_id);
   createAuditLog({
     userId: req.user!.id,
     action: 'admin.client_revoke_user',
     resourceType: 'oauth_client',
     resourceId: client.id,
-    details: { targetUserId: req.params.userId },
+    details: { targetUserId, grantsRevoked },
     ipAddress: getClientIp(req) || undefined,
     userAgent: getUserAgent(req) || undefined,
   });
@@ -702,7 +728,20 @@ router.put('/settings/turnstile', (req: Request, res: Response) => {
 
 // ==================== Client Background Image Routes ====================
 
-router.post('/clients/:id/background', (req: Request, res: Response) => {
+// Resolve and validate the target client BEFORE multer touches the disk. The
+// upload handler previously looked the client up only after the file had been
+// written under a name derived from the raw path parameter.
+function requireExistingClient(req: Request, res: Response, next: NextFunction): void {
+  const client = getClientById(req.params.id as string);
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
+    return;
+  }
+  res.locals.client = client;
+  next();
+}
+
+router.post('/clients/:id/background', requireExistingClient, (req: Request, res: Response) => {
   backgroundUpload.single('file')(req, res, (err: unknown) => {
     if (err) {
       if (err instanceof multer.MulterError) {
@@ -722,11 +761,7 @@ router.post('/clients/:id/background', (req: Request, res: Response) => {
     }
 
     try {
-      const client = getClientById(req.params.id as string);
-      if (!client) {
-        res.status(404).json({ error: 'Client not found' });
-        return;
-      }
+      const client = res.locals.client as OAuthClient;
 
       if (!req.file) {
         res.status(400).json({ error: 'No file uploaded' });
@@ -1206,10 +1241,26 @@ router.post('/invites/:id/disable', (req: Request, res: Response) => {
 
 // ==================== API Key Routes ====================
 
+// Every scope the public API actually enforces. Unknown strings are rejected
+// so a key can never be issued with a scope that looks meaningful but is not
+// checked anywhere.
+const API_KEY_SCOPES = [
+  'user:read',
+  'user:read:email',
+  'user:read:roles',
+  'user:batch',
+  'user:*',
+  'client:read',
+  'client:*',
+  'token:verify',
+  'token:*',
+  'admin:*',
+] as const;
+
 const createApiKeySchema = z.object({
   name: z.string().min(1).max(100),
   clientId: z.string().optional(),
-  scopes: z.array(z.string()).optional(),
+  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1).max(API_KEY_SCOPES.length).optional(),
   expiresInDays: z.number().min(1).max(365).optional(),
 });
 

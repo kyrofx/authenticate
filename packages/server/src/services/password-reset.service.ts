@@ -56,14 +56,21 @@ export function validatePasswordResetToken(token: string): {
   return { resetToken, user };
 }
 
-export function markTokenUsed(tokenId: string): void {
+// Atomically claim a reset token. Returns true for exactly one caller: the
+// UPDATE only matches while the token is still unused and unexpired, so two
+// overlapping requests that both passed validatePasswordResetToken() (which
+// is separated from this call by an awaited Argon2 hash) cannot both win.
+export function claimPasswordResetToken(tokenId: string): boolean {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
 
-  db.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE id = ?').run(
-    now,
-    tokenId
-  );
+  const result = db
+    .prepare(
+      'UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?'
+    )
+    .run(now, tokenId, now);
+
+  return result.changes === 1;
 }
 
 export function cleanupExpiredTokens(): number {

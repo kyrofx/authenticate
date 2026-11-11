@@ -380,6 +380,23 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 11,
+    name: 'security_hardening_columns',
+    up: (db: Database.Database) => {
+      db.exec(`
+        -- Accounts created via an email-locked invite cannot sign in (and do
+        -- not receive the invite's roles/client access) until verified.
+        ALTER TABLE users ADD COLUMN email_verification_required INTEGER NOT NULL DEFAULT 0;
+        -- Cut-off for stateless JWT access tokens after credential recovery
+        -- or "sign out everywhere".
+        ALTER TABLE users ADD COLUMN tokens_revoked_at INTEGER;
+        -- 1 while the invite's roles/client authorizations are still waiting
+        -- on email verification.
+        ALTER TABLE invite_uses ADD COLUMN grants_pending INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

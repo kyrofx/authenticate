@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import crypto from 'crypto';
 import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
-import { encrypt, decryptIfEncrypted } from '../utils/crypto.js';
+import { encrypt, decryptStoredSecret } from '../utils/crypto.js';
 import type { User } from '../types/index.js';
 
 const ISSUER = 'Aegis';
@@ -127,13 +127,33 @@ export function disableTotp(userId: string): void {
 
 export function getDecryptedTotpSecret(user: User): string | null {
   if (!user.totp_secret) return null;
-  return decryptIfEncrypted(user.totp_secret, 'totp-secret');
+  try {
+    return decryptStoredSecret(user.totp_secret, 'totp-secret');
+  } catch {
+    // Fail closed: an undecryptable secret must never be used as key
+    // material. The second factor simply cannot be satisfied with a TOTP
+    // code until the encryption key is restored.
+    console.error(`TOTP secret for user ${user.id} could not be decrypted; refusing TOTP verification.`);
+    return null;
+  }
 }
 
-export function verifyRecoveryCode(user: User, code: string): boolean {
-  if (!user.recovery_codes) return false;
+export function verifyRecoveryCode(user: Pick<User, 'id'>, code: string): boolean {
+  const db = getDb();
+  // Read-modify-write inside one transaction against the current row, not
+  // the caller's snapshot: the snapshot predates an awaited password check,
+  // so two concurrent requests could each find and "consume" the same code.
+  return db.transaction(() => consumeRecoveryCode(user.id, code))();
+}
 
-  const codes: string[] = JSON.parse(user.recovery_codes);
+function consumeRecoveryCode(userId: string, code: string): boolean {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT recovery_codes FROM users WHERE id = ?')
+    .get(userId) as { recovery_codes: string | null } | undefined;
+  if (!row?.recovery_codes) return false;
+
+  const codes: string[] = JSON.parse(row.recovery_codes);
   const inputHash = hashRecoveryCode(code);
 
   // Support both old plaintext codes and new hashed codes
@@ -153,7 +173,6 @@ export function verifyRecoveryCode(user: User, code: string): boolean {
 
   codes.splice(index, 1);
 
-  const db = getDb();
   const now = Math.floor(Date.now() / 1000);
 
   db.prepare(`
@@ -161,7 +180,7 @@ export function verifyRecoveryCode(user: User, code: string): boolean {
       recovery_codes = ?,
       updated_at = ?
     WHERE id = ?
-  `).run(JSON.stringify(codes), now, user.id);
+  `).run(JSON.stringify(codes), now, userId);
 
   return true;
 }

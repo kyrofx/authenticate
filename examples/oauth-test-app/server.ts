@@ -62,13 +62,31 @@ function decodeJwt(token: string): { header: any; payload: any } | null {
   }
 }
 
+// Everything that reaches a template below is attacker-influenced: callback
+// query parameters (error, error_description, state), claims decoded from
+// tokens, and upstream response bodies. All of it is HTML-escaped; the only
+// unescaped interpolations are markup this file builds itself.
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function json(value: unknown): string {
+  return esc(JSON.stringify(value, null, 2));
+}
+
+// `title` is escaped here; `content` must already be safe HTML.
 function renderPage(title: string, content: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title} - OAuth Test App</title>
+  <title>${esc(title)} - OAuth Test App</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f0f0f; color: #e0e0e0; line-height: 1.6; padding: 2rem; max-width: 900px; margin: 0 auto; }
@@ -93,7 +111,7 @@ function renderPage(title: string, content: string): string {
   </style>
 </head>
 <body>
-  <h1>${title}</h1>
+  <h1>${esc(title)}</h1>
   ${content}
 </body>
 </html>`;
@@ -127,9 +145,9 @@ app.get('/', (req, res) => {
     body += `
       <div class="card">
         <p class="success">Authenticated</p>
-        <p>Subject: <strong>${decoded?.payload?.sub ?? 'unknown'}</strong></p>
-        <p>Scope: <strong>${data.scope ?? ''}</strong></p>
-        <p>Expires in: <strong>${data.expiresIn}s</strong></p>
+        <p>Subject: <strong>${esc(decoded?.payload?.sub ?? 'unknown')}</strong></p>
+        <p>Scope: <strong>${esc(data.scope ?? '')}</strong></p>
+        <p>Expires in: <strong>${esc(data.expiresIn)}s</strong></p>
       </div>
     `;
   } else {
@@ -143,8 +161,8 @@ app.get('/', (req, res) => {
 
   body += `
     <hr>
-    <p class="muted">Auth Server: ${AUTH_SERVER}</p>
-    <p class="muted">Client ID: ${CLIENT_ID}</p>
+    <p class="muted">Auth Server: ${esc(AUTH_SERVER)}</p>
+    <p class="muted">Client ID: ${esc(CLIENT_ID)}</p>
   `;
 
   res.send(renderPage('Home', body));
@@ -186,7 +204,7 @@ app.get('/callback', async (req, res) => {
     const body = navBar(false) + `
       <div class="card">
         <p class="error">Authorization Error</p>
-        <p><strong>${error}</strong>: ${error_description || 'No description'}</p>
+        <p><strong>${esc(error)}</strong>: ${esc(error_description || 'No description')}</p>
         <a href="/login" class="btn">Try Again</a>
       </div>
     `;
@@ -199,8 +217,8 @@ app.get('/callback', async (req, res) => {
     const body = navBar(false) + `
       <div class="card">
         <p class="error">State mismatch -- possible CSRF attack</p>
-        <p>Expected: ${data.state}</p>
-        <p>Received: ${state}</p>
+        <p>Expected: ${esc(data.state)}</p>
+        <p>Received: ${esc(state)}</p>
         <a href="/login" class="btn">Try Again</a>
       </div>
     `;
@@ -241,8 +259,8 @@ app.get('/callback', async (req, res) => {
       const errBody = await tokenRes.text();
       const body = navBar(false) + `
         <div class="card">
-          <p class="error">Token exchange failed (${tokenRes.status})</p>
-          <pre>${errBody}</pre>
+          <p class="error">Token exchange failed (${esc(tokenRes.status)})</p>
+          <pre>${esc(errBody)}</pre>
           <a href="/login" class="btn">Try Again</a>
         </div>
       `;
@@ -267,7 +285,7 @@ app.get('/callback', async (req, res) => {
     const body = navBar(false) + `
       <div class="card">
         <p class="error">Token exchange error</p>
-        <pre>${err.message}</pre>
+        <pre>${esc(err?.message)}</pre>
         <a href="/login" class="btn">Try Again</a>
       </div>
     `;
@@ -300,7 +318,7 @@ app.get('/profile', async (req, res) => {
   if (userinfo) {
     body += `
       <h2>UserInfo</h2>
-      <pre>${JSON.stringify(userinfo, null, 2)}</pre>
+      <pre>${json(userinfo)}</pre>
     `;
   }
 
@@ -310,9 +328,9 @@ app.get('/profile', async (req, res) => {
     body += `
       <h2>Access Token</h2>
       <p class="label">Header</p>
-      <pre>${JSON.stringify(accessDecoded.header, null, 2)}</pre>
+      <pre>${json(accessDecoded.header)}</pre>
       <p class="label">Payload</p>
-      <pre>${JSON.stringify(accessDecoded.payload, null, 2)}</pre>
+      <pre>${json(accessDecoded.payload)}</pre>
     `;
   }
 
@@ -322,9 +340,9 @@ app.get('/profile', async (req, res) => {
       body += `
         <h2>ID Token</h2>
         <p class="label">Header</p>
-        <pre>${JSON.stringify(idDecoded.header, null, 2)}</pre>
+        <pre>${json(idDecoded.header)}</pre>
         <p class="label">Payload</p>
-        <pre>${JSON.stringify(idDecoded.payload, null, 2)}</pre>
+        <pre>${json(idDecoded.payload)}</pre>
       `;
     }
   }
@@ -332,20 +350,20 @@ app.get('/profile', async (req, res) => {
   if (data.refreshToken) {
     body += `
       <h2>Refresh Token</h2>
-      <pre>${data.refreshToken}</pre>
+      <pre>${esc(data.refreshToken)}</pre>
     `;
   }
 
   body += `
     <h2>Raw Token Response</h2>
-    <pre>${JSON.stringify({
+    <pre>${json({
       access_token: data.accessToken?.substring(0, 20) + '...',
       refresh_token: data.refreshToken?.substring(0, 20) + '...',
       id_token: data.idToken?.substring(0, 20) + '...',
       token_type: data.tokenType,
       expires_in: data.expiresIn,
       scope: data.scope,
-    }, null, 2)}</pre>
+    })}</pre>
   `;
 
   res.send(renderPage('Profile', body));
@@ -390,17 +408,17 @@ app.get('/refresh', async (req, res) => {
       body += `
         <div class="card">
           <p class="success">Tokens refreshed successfully</p>
-          <p>Old access token started with: <code>${oldAccess}...</code></p>
-          <p>New access token starts with: <code>${data.accessToken?.substring(0, 20)}...</code></p>
+          <p>Old access token started with: <code>${esc(oldAccess)}...</code></p>
+          <p>New access token starts with: <code>${esc(data.accessToken?.substring(0, 20))}...</code></p>
         </div>
         <h2>New Token Response</h2>
-        <pre>${JSON.stringify(result, null, 2)}</pre>
+        <pre>${json(result)}</pre>
       `;
     } else {
       body += `
         <div class="card">
-          <p class="error">Refresh failed (${tokenRes.status})</p>
-          <pre>${JSON.stringify(result, null, 2)}</pre>
+          <p class="error">Refresh failed (${esc(tokenRes.status)})</p>
+          <pre>${json(result)}</pre>
         </div>
       `;
     }
@@ -409,7 +427,7 @@ app.get('/refresh', async (req, res) => {
   } catch (err: any) {
     const body = navBar(true) + `
       <div class="card">
-        <p class="error">Refresh error: ${err.message}</p>
+        <p class="error">Refresh error: ${esc(err?.message)}</p>
       </div>
     `;
     res.send(renderPage('Refresh Token', body));
@@ -450,12 +468,12 @@ app.get('/api-test', async (req, res) => {
         </p>
       </div>
       <h2>Verify Response</h2>
-      <pre>${JSON.stringify(result, null, 2)}</pre>
+      <pre>${json(result)}</pre>
     `;
   } catch (err: any) {
     body += `
       <div class="card">
-        <p class="error">Verify error: ${err.message}</p>
+        <p class="error">Verify error: ${esc(err?.message)}</p>
       </div>
     `;
   }

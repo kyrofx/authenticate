@@ -23,6 +23,25 @@ function getClientIpKey(req: Request): string {
   return req.ip || 'unknown';
 }
 
+declare module 'express-serve-static-core' {
+  interface Request {
+    // Account the request authenticates against when it is not carried in
+    // the body, e.g. the second step of a two-step login where only the TOTP
+    // code is posted. Set by the route before the auth limiters run.
+    rateLimitAccount?: string;
+  }
+}
+
+// Identity the auth limiters bucket on: the explicitly bound account if the
+// route resolved one, otherwise the submitted email. Returns '' when the
+// request names no account at all.
+export function getRateLimitAccount(req: Request): string {
+  if (req.rateLimitAccount) return req.rateLimitAccount;
+  const email = (req.body as { email?: unknown } | undefined)?.email;
+  if (typeof email !== 'string') return '';
+  return email.normalize('NFC').trim().toLowerCase();
+}
+
 export const globalRateLimit = rateLimit({
   windowMs: config.RATE_LIMIT_WINDOW_MS,
   max: config.RATE_LIMIT_MAX_REQUESTS,
@@ -39,11 +58,11 @@ export const authRateLimit = rateLimit({
   standardHeaders: false,
   legacyHeaders: false,
   handler: rateLimitHandler('Too many authentication attempts, please try again later.'),
-  keyGenerator: (req) => {
-    const ip = getClientIpKey(req);
-    const email = req.body?.email || '';
-    return `${ip}:${email}`;
-  },
+  keyGenerator: (req) => `${getClientIpKey(req)}:${getRateLimitAccount(req)}`,
+  // Only responses with a status < 400 are forgiven. Every failed
+  // authentication attempt must therefore be answered with a 4xx, including
+  // server-rendered HTML error pages; a failure rendered with 200 would be
+  // silently removed from the count.
   skipSuccessfulRequests: true,
 });
 
@@ -54,10 +73,12 @@ export const emailRateLimit = rateLimit({
   standardHeaders: false,
   legacyHeaders: false,
   handler: rateLimitHandler('Too many authentication attempts for this account, please try again later.'),
-  keyGenerator: (req) => {
-    const email = (req.body?.email || '').toLowerCase().trim();
-    return `email:${email}`;
-  },
+  keyGenerator: (req) => `email:${getRateLimitAccount(req)}`,
+  // A request that names no account cannot be a guess against one, and
+  // letting such requests share a single `email:` bucket allowed anyone to
+  // exhaust it and lock every account-less submission out. They remain
+  // subject to the per-IP authRateLimit.
+  skip: (req) => getRateLimitAccount(req) === '',
   skipSuccessfulRequests: true,
 });
 

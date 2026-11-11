@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
-import type { Invite, PublicInvite, User } from '../types/index.js';
-import { assignRoleToUser } from './user.service.js';
+import type { Invite, PublicInvite } from '../types/index.js';
+import { assignRoleToUser, verifyEmail } from './user.service.js';
 import { authorizeUserForClient } from './client-authorization.service.js';
 
 export function createInvite(options: {
@@ -71,44 +71,105 @@ export function isInviteValid(invite: Invite): { valid: boolean; reason?: string
   return { valid: true };
 }
 
-export function useInvite(inviteId: string, userId: string, grantedBy?: string): void {
+export class InviteError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InviteError';
+  }
+}
+
+function applyInviteGrants(invite: Invite, userId: string, grantedBy?: string): void {
+  const roleIds = JSON.parse(invite.role_ids || '[]') as string[];
+  for (const roleId of roleIds) {
+    assignRoleToUser(userId, roleId, grantedBy || invite.created_by);
+  }
+
+  const clientIds = JSON.parse(invite.client_ids || '[]') as string[];
+  for (const clientId of clientIds) {
+    authorizeUserForClient(clientId, userId, invite.created_by);
+  }
+}
+
+// Consume one use of an invite for `userId`.
+//
+// The claim is a single conditional UPDATE, so the validity check and the
+// increment cannot be separated by another request: when N registrations race
+// for the last use, exactly one UPDATE reports a changed row and the others
+// throw. Callers run this in the same transaction that inserts the user so a
+// losing request leaves no account behind.
+//
+// With `deferGrants` (email-locked invites) the use is recorded but the
+// invite's roles and client authorizations are withheld until
+// completeEmailVerification() proves the registrant controls the mailbox.
+export function useInvite(
+  inviteId: string,
+  userId: string,
+  options: { grantedBy?: string; deferGrants?: boolean } = {}
+): void {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
-  const invite = getInviteById(inviteId);
-
-  if (!invite) {
-    throw new Error('INVITE_NOT_FOUND');
-  }
-
-  const validity = isInviteValid(invite);
-  if (!validity.valid) {
-    throw new Error(validity.reason || 'INVITE_INVALID');
-  }
 
   db.transaction(() => {
-    // Record invite use
+    const claimed = db
+      .prepare(`
+        UPDATE invites SET uses = uses + 1
+        WHERE id = ?
+          AND is_disabled = 0
+          AND (expires_at IS NULL OR expires_at >= ?)
+          AND (max_uses <= 0 OR uses < max_uses)
+      `)
+      .run(inviteId, now);
+
+    if (claimed.changes !== 1) {
+      const current = getInviteById(inviteId);
+      if (!current) throw new InviteError('Invite not found');
+      throw new InviteError(isInviteValid(current).reason || 'Invite is no longer valid');
+    }
+
+    const invite = getInviteById(inviteId)!;
+
     db.prepare(`
-      INSERT INTO invite_uses (id, invite_id, user_id, used_at)
-      VALUES (?, ?, ?, ?)
-    `).run(nanoid(), inviteId, userId, now);
+      INSERT INTO invite_uses (id, invite_id, user_id, used_at, grants_pending)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(nanoid(), inviteId, userId, now, options.deferGrants ? 1 : 0);
 
-    // Increment uses counter
-    db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ?').run(inviteId);
-
-    // Update user's invited_by field
     db.prepare('UPDATE users SET invited_by = ? WHERE id = ?').run(invite.created_by, userId);
 
-    // Assign roles from invite
-    const roleIds = JSON.parse(invite.role_ids) as string[];
-    for (const roleId of roleIds) {
-      assignRoleToUser(userId, roleId, grantedBy || invite.created_by);
+    if (!options.deferGrants) {
+      applyInviteGrants(invite, userId, options.grantedBy);
     }
+  })();
+}
 
-    // Auto-authorize user for specified OAuth clients
-    const clientIds = JSON.parse(invite.client_ids || '[]') as string[];
-    for (const clientId of clientIds) {
-      authorizeUserForClient(clientId, userId, invite.created_by);
+// Grant whatever invites were held back for this user at registration.
+// Invites that were disabled or deleted in the meantime grant nothing.
+export function applyPendingInviteGrants(userId: string): number {
+  const db = getDb();
+  return db.transaction(() => {
+    const pending = db
+      .prepare('SELECT id, invite_id FROM invite_uses WHERE user_id = ? AND grants_pending = 1')
+      .all(userId) as { id: string; invite_id: string }[];
+
+    let applied = 0;
+    for (const use of pending) {
+      const invite = getInviteById(use.invite_id);
+      if (invite && !invite.is_disabled) {
+        applyInviteGrants(invite, userId);
+        applied++;
+      }
+      db.prepare('UPDATE invite_uses SET grants_pending = 0 WHERE id = ?').run(use.id);
     }
+    return applied;
+  })();
+}
+
+// Mark the mailbox verified and release any invite grants that were waiting
+// on it. Every email-verification path must go through this.
+export function completeEmailVerification(userId: string): void {
+  const db = getDb();
+  db.transaction(() => {
+    verifyEmail(userId);
+    applyPendingInviteGrants(userId);
   })();
 }
 

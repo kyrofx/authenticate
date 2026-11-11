@@ -2,8 +2,10 @@ services:
   auth:
     build: .
     container_name: auth-local
+    # Loopback only: this profile runs with development secrets and insecure
+    # cookies and must not be reachable from other machines.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - NODE_ENV=development
       - PORT=3000
@@ -17,8 +19,11 @@ services:
       # for local dev.
       - CORS_ORIGINS=http://localhost:5173,http://localhost:3000
       - INSECURE_COOKIES=true
+      - TRUST_PROXY=false
       - ADMIN_EMAIL=admin@example.com
-      - ADMIN_PASSWORD=admin123
+      # ADMIN_PASSWORD is intentionally not set. On first start the seed
+      # generates a random admin password and prints it once in the container
+      # logs (`docker compose -f docker-compose.local.yml logs auth`).
     volumes:
       - auth-local-data:/app/data
     restart: unless-stopped

@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
-import { encrypt } from '../utils/crypto.js';
+import { encrypt, isLegacyPlaintextSecret } from '../utils/crypto.js';
 import type { OAuthClient, PublicOAuthClient } from '../types/index.js';
 
 export function toPublicClient(client: OAuthClient): PublicOAuthClient {
@@ -115,6 +115,27 @@ export function createClient(input: CreateClientInput): {
     .get(id) as OAuthClient;
 
   return { client, clientSecret };
+}
+
+// Encrypt client secrets that are still stored in plaintext (rows written by
+// seeds that predate at-rest encryption). Idempotent; run at startup.
+export function encryptLegacyPlaintextClientSecrets(): number {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT id, client_secret FROM oauth_clients WHERE client_secret IS NOT NULL')
+    .all() as { id: string; client_secret: string }[];
+
+  const update = db.prepare('UPDATE oauth_clients SET client_secret = ? WHERE id = ?');
+  let migrated = 0;
+  db.transaction(() => {
+    for (const row of rows) {
+      if (isLegacyPlaintextSecret(row.client_secret, 'client-secret')) {
+        update.run(encrypt(row.client_secret, 'client-secret'), row.id);
+        migrated++;
+      }
+    }
+  })();
+  return migrated;
 }
 
 export function getClientById(id: string): OAuthClient | null {
@@ -273,6 +294,11 @@ export function deleteClient(id: string): boolean {
   return result.changes > 0;
 }
 
+function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
 export function listClients(options: {
   limit?: number;
   offset?: number;
@@ -280,7 +306,11 @@ export function listClients(options: {
   includeDisabled?: boolean;
 }): { clients: OAuthClient[]; total: number } {
   const db = getDb();
-  const { limit = 20, offset = 0, search, includeDisabled = false } = options;
+  const { search, includeDisabled = false } = options;
+  // SQLite treats a negative LIMIT as "no limit", so bound both values here
+  // regardless of what the route passed.
+  const limit = clampInt(options.limit, 20, 1, 100);
+  const offset = clampInt(options.offset, 0, 0, Number.MAX_SAFE_INTEGER);
 
   const conditions: string[] = [];
   const params: (string | number)[] = [];

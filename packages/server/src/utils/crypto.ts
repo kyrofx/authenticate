@@ -86,20 +86,39 @@ export function decrypt(ciphertext: string, purpose: EncryptionPurpose): string 
   return decryptV0(buf);
 }
 
-export function decryptIfEncrypted(value: string, purpose: EncryptionPurpose): string {
-  if (!value) return value;
-  let buf: Buffer;
-  try {
-    buf = Buffer.from(value, 'base64');
-  } catch {
+// Values written before at-rest encryption existed (and the demo client
+// secret older seeds inserted) are plaintext. They are recognised strictly by
+// their generated shape, never by "decryption failed":
+//   client-secret: nanoid(48)        -> 48 URL-safe characters
+//   totp-secret:   20-byte base32    -> 32 characters of A-Z / 2-7
+// An envelope produced by encrypt() can never match either shape: it is
+// standard base64 of at least 30 bytes plus the plaintext, i.e. >= 84
+// characters for a client secret and >= 76 for a TOTP secret.
+const LEGACY_PLAINTEXT: Record<EncryptionPurpose, RegExp> = {
+  'client-secret': /^[A-Za-z0-9_-]{48}$/,
+  'totp-secret': /^[A-Z2-7]{32}$/,
+};
+
+export function isLegacyPlaintextSecret(value: string, purpose: EncryptionPurpose): boolean {
+  return LEGACY_PLAINTEXT[purpose].test(value);
+}
+
+// Resolve a stored secret to its plaintext, failing closed.
+//
+// The previous implementation returned the stored value whenever
+// authenticated decryption threw. After ADMIN_SESSION_SECRET drift that made
+// the ciphertext itself the live credential, so anyone able to read the
+// database could authenticate with what they read. Now a value that is not
+// recognisably legacy plaintext must decrypt or this throws, and callers
+// treat the secret as unusable.
+export function decryptStoredSecret(value: string, purpose: EncryptionPurpose): string {
+  if (!value) {
+    throw new Error('Stored secret is empty');
+  }
+  if (isLegacyPlaintextSecret(value, purpose)) {
     return value;
   }
-  if (buf.length < 29) return value;
-  try {
-    return decrypt(value, purpose);
-  } catch {
-    return value;
-  }
+  return decrypt(value, purpose);
 }
 
 export function escapeHtml(str: string): string {

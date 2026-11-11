@@ -43,7 +43,49 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().transform((s) => s.split(',')).default('http://localhost:5173'),
 
   INSECURE_COOKIES: z.string().default('false').transform(v => v === 'true' || v === '1'),
+
+  // Reverse-proxy trust. See resolveTrustProxy() below.
+  TRUST_PROXY: z.string().optional(),
 });
+
+export type TrustProxySetting = false | number | string[];
+
+// How many reverse-proxy hops (or which proxy addresses) may set
+// X-Forwarded-For / X-Forwarded-Proto.
+//
+// Default: none. The server used to trust one hop unconditionally, so when
+// its port was reachable directly a client could send its own
+// X-Forwarded-For and choose req.ip, which keys the rate limiters, is
+// recorded in audit logs, is sent to Turnstile, and is part of the dashboard
+// session fingerprint.
+//
+//   unset / false / 0     trust nothing; req.ip is the socket peer
+//   N (integer)           trust the last N hops, e.g. 1 behind a single proxy
+//   comma-separated list  proxy IPs / CIDRs / loopback|linklocal|uniquelocal
+//
+// `true` (trust every hop) is refused: it makes the left-most, fully
+// client-controlled address authoritative.
+//
+// On Railway the container is only reachable through Railway's edge proxy,
+// so when TRUST_PROXY is unset there the previous single-hop behaviour is
+// kept. Set TRUST_PROXY explicitly to override.
+function resolveTrustProxy(raw: string | undefined): TrustProxySetting {
+  const value = raw?.trim();
+  if (!value) {
+    const onRailway = Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID);
+    return onRailway ? 1 : false;
+  }
+  if (/^(false|off|no|0)$/i.test(value)) return false;
+  if (/^\d+$/.test(value)) return Number(value);
+  if (/^(true|on|yes)$/i.test(value)) {
+    console.error(
+      'TRUST_PROXY=true would trust every X-Forwarded-For hop, including client-supplied ones. ' +
+      'Set the number of proxies in front of the server (e.g. TRUST_PROXY=1) or a list of proxy addresses.'
+    );
+    process.exit(1);
+  }
+  return value.split(',').map((entry) => entry.trim()).filter(Boolean);
+}
 
 const parsed = envSchema.safeParse(process.env);
 
@@ -55,6 +97,7 @@ if (!parsed.success) {
 
 export const config = {
   ...parsed.data,
+  TRUST_PROXY: resolveTrustProxy(parsed.data.TRUST_PROXY),
   isDev: parsed.data.NODE_ENV === 'development',
   isProd: parsed.data.NODE_ENV === 'production',
   resolvePath: (p: string) => path.resolve(__dirname, '..', p),

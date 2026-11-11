@@ -1,5 +1,5 @@
 import { getDb } from '../db/index.js';
-import { decryptIfEncrypted } from '../utils/crypto.js';
+import { decryptStoredSecret } from '../utils/crypto.js';
 import type { OAuthClient } from '../types/index.js';
 import type { ClientMetadata, ResponseType } from 'oidc-provider';
 
@@ -34,11 +34,26 @@ export function findClient(clientId: string): ClientMetadata | undefined {
     return undefined;
   }
 
+  let clientSecret: string | undefined;
+  if (client.client_secret) {
+    try {
+      clientSecret = decryptStoredSecret(client.client_secret, 'client-secret');
+    } catch {
+      // Fail closed. Handing oidc-provider the stored envelope would turn the
+      // ciphertext into a working client_secret for anyone who can read the
+      // database. The client stays unusable until its secret is rotated or
+      // the original ADMIN_SESSION_SECRET is restored.
+      console.error(
+        `findClient: client ${client.client_id} has a secret that cannot be decrypted ` +
+        '(ADMIN_SESSION_SECRET changed?). Refusing to load it; rotate the client secret.'
+      );
+      return undefined;
+    }
+  }
+
   const metadata: ClientMetadata = {
     client_id: client.client_id,
-    client_secret: client.client_secret
-      ? decryptIfEncrypted(client.client_secret, 'client-secret')
-      : undefined,
+    client_secret: clientSecret,
     redirect_uris: JSON.parse(client.redirect_uris) as string[],
     grant_types: JSON.parse(client.grant_types) as string[],
     response_types: allowedResponseTypes,
@@ -60,6 +75,16 @@ export function findClient(clientId: string): ClientMetadata | undefined {
 
   if (client.logo_uri) {
     metadata.logo_uri = client.logo_uri;
+  }
+
+  // Per-client token lifetimes (seconds). Surfaced as extra client metadata
+  // (see extraClientMetadata in provider.ts) and consumed by the provider's
+  // ttl.AccessToken / ttl.ClientCredentials / ttl.RefreshToken callbacks.
+  if (client.access_token_ttl) {
+    metadata.access_token_ttl = client.access_token_ttl;
+  }
+  if (client.refresh_token_ttl) {
+    metadata.refresh_token_ttl = client.refresh_token_ttl;
   }
 
   if (client.id_token_signed_response_alg) {

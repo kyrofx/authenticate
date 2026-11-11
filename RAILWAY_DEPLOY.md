@@ -20,6 +20,7 @@
   - `ADMIN_SESSION_SECRET` (long random secret)
   - `ADMIN_EMAIL`, `ADMIN_PASSWORD` (strong password)
   - `INSECURE_COOKIES=false`
+  - `TRUST_PROXY=1` (Railway's edge proxy; use `2` if Cloudflare or another proxy is also in front)
 
 ## 4. Configure public domain
 - Attach custom domain: `auth.kyro.dog`.
@@ -32,7 +33,8 @@
 - On later restarts, seed skips if an admin already exists.
 
 ## 6. Production safety checks
-- App now refuses to boot in production if `ADMIN_PASSWORD` is missing or default (`admin123`).
+- The initial admin is only created when `ADMIN_PASSWORD` is set and passes the password policy. Defaults and placeholders (`admin123`, `replace-with-strong-password`, ...) are rejected and the seed is skipped.
+- `X-Forwarded-*` headers are honoured only for the hops declared in `TRUST_PROXY`. On Railway it defaults to one hop when unset.
 - Cookies are secure when `NODE_ENV=production` and `INSECURE_COOKIES=false`.
 
 ## 7. Verify after deploy

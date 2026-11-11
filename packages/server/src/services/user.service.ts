@@ -67,11 +67,53 @@ export function toPublicUser(user: User): PublicUser {
   };
 }
 
+export interface CreateUserOptions {
+  isAdmin?: boolean;
+  emailVerified?: boolean;
+  // When set, the account cannot sign in until the mailbox is verified.
+  emailVerificationRequired?: boolean;
+}
+
+export function hashPassword(password: string): Promise<string> {
+  return argon2.hash(password, ARGON2_OPTIONS);
+}
+
+// Projection for the API-key authenticated public API. `user:read` alone
+// yields the basic profile; contact data and role assignments are gated behind
+// their own scopes.
+export function toApiUser(
+  user: User,
+  access: { includeContact: boolean; includeRoles: boolean }
+): Partial<PublicUser> {
+  const { email, email_verified, phone, roles, is_admin, ...basic } = toPublicUser(user);
+  return {
+    ...basic,
+    ...(access.includeContact ? { email, email_verified, phone } : {}),
+    ...(access.includeRoles ? { roles, is_admin } : {}),
+  };
+}
+
 export async function createUser(
   email: string,
   password: string,
-  options: { isAdmin?: boolean; emailVerified?: boolean } = {}
+  options: CreateUserOptions = {}
 ): Promise<User> {
+  // Fail fast before paying for Argon2; insertUser re-checks atomically.
+  if (getUserByEmail(email)) {
+    throw new Error('EMAIL_EXISTS');
+  }
+  const passwordHash = await hashPassword(password);
+  return insertUser(email, passwordHash, options);
+}
+
+// Synchronous insert so callers can compose it into a single SQLite
+// transaction (e.g. registration, which must create the user and consume
+// the invite atomically). Hash the password with hashPassword() first.
+export function insertUser(
+  email: string,
+  passwordHash: string,
+  options: CreateUserOptions = {}
+): User {
   const db = getDb();
 
   const existing = db
@@ -82,7 +124,6 @@ export async function createUser(
     throw new Error('EMAIL_EXISTS');
   }
 
-  const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
   const userId = nanoid();
   const now = Math.floor(Date.now() / 1000);
   const emailVerificationToken = options.emailVerified ? null : nanoid(32);
@@ -93,14 +134,15 @@ export async function createUser(
   db.prepare(`
     INSERT INTO users (
       id, email, email_verified, email_verification_token, email_verification_expires,
-      password_hash, is_admin, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      email_verification_required, password_hash, is_admin, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     userId,
     normalizeEmail(email),
     options.emailVerified ? 1 : 0,
     emailVerificationToken,
     emailVerificationExpires,
+    options.emailVerificationRequired && !options.emailVerified ? 1 : 0,
     passwordHash,
     options.isAdmin ? 1 : 0,
     now,
@@ -161,8 +203,12 @@ export async function updatePassword(
   userId: string,
   newPassword: string
 ): Promise<void> {
+  setPasswordHash(userId, await hashPassword(newPassword));
+}
+
+// Synchronous counterpart of updatePassword for use inside a transaction.
+export function setPasswordHash(userId: string, passwordHash: string): void {
   const db = getDb();
-  const passwordHash = await argon2.hash(newPassword, ARGON2_OPTIONS);
   const now = Math.floor(Date.now() / 1000);
 
   db.prepare(`
@@ -174,36 +220,49 @@ export async function updatePassword(
   `).run(passwordHash, now, now, userId);
 }
 
-export function recordFailedLogin(user: User): {
+export function recordFailedLogin(user: Pick<User, 'id'>): {
   isLocked: boolean;
   lockoutDuration: number | null;
+  attempts: number;
 } {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
-  const attempts = user.failed_login_attempts + 1;
 
-  let lockoutDuration: number | null = null;
-  let lockoutUntil: number | null = null;
+  // The counter is incremented in SQL and read back inside one transaction.
+  // Callers hold a User snapshot loaded before an `await` (Argon2 verify), so
+  // computing `snapshot.failed_login_attempts + 1` in JS let concurrent
+  // failures overwrite each other and never reach a lockout threshold.
+  const txn = db.transaction((userId: string) => {
+    db.prepare(`
+      UPDATE users SET
+        failed_login_attempts = failed_login_attempts + 1,
+        updated_at = ?
+      WHERE id = ?
+    `).run(now, userId);
 
-  for (const threshold of LOCKOUT_THRESHOLDS) {
-    if (attempts >= threshold.attempts) {
-      lockoutDuration = threshold.duration;
-      lockoutUntil = now + threshold.duration;
+    const row = db
+      .prepare('SELECT failed_login_attempts FROM users WHERE id = ?')
+      .get(userId) as { failed_login_attempts: number } | undefined;
+    const attempts = row?.failed_login_attempts ?? 0;
+
+    let lockoutDuration: number | null = null;
+    let lockoutUntil: number | null = null;
+
+    for (const threshold of LOCKOUT_THRESHOLDS) {
+      if (attempts >= threshold.attempts) {
+        lockoutDuration = threshold.duration;
+        lockoutUntil = now + threshold.duration;
+      }
     }
-  }
 
-  db.prepare(`
-    UPDATE users SET
-      failed_login_attempts = ?,
-      lockout_until = ?,
-      updated_at = ?
-    WHERE id = ?
-  `).run(attempts, lockoutUntil, now, user.id);
+    if (lockoutUntil !== null) {
+      db.prepare('UPDATE users SET lockout_until = ? WHERE id = ?').run(lockoutUntil, userId);
+    }
 
-  return {
-    isLocked: lockoutUntil !== null,
-    lockoutDuration,
-  };
+    return { isLocked: lockoutUntil !== null, lockoutDuration, attempts };
+  });
+
+  return txn(user.id);
 }
 
 export function recordSuccessfulLogin(
@@ -222,6 +281,12 @@ export function recordSuccessfulLogin(
       updated_at = ?
     WHERE id = ?
   `).run(now, ipAddress, now, userId);
+}
+
+// True when the account was created through an email-locked invite and the
+// mailbox has not been verified yet. Such accounts must not be able to sign in.
+export function isEmailVerificationPending(user: User): boolean {
+  return Boolean(user.email_verification_required) && !user.email_verified;
 }
 
 export function isUserLocked(user: User): boolean {

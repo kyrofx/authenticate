@@ -5,6 +5,9 @@ services:
       dockerfile: Dockerfile
     container_name: auth
     restart: unless-stopped
+    # This publishes the app port on every host interface. If a reverse proxy
+    # on this host is the only intended entry point, bind it to loopback
+    # instead ("127.0.0.1:${PORT:-3000}:3000") so the proxy cannot be bypassed.
     ports:
       - "${PORT:-3000}:3000"
     volumes:
@@ -33,8 +36,15 @@ services:
       - GEOIP_DB_PATH=${GEOIP_DB_PATH:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - INSECURE_COOKIES=${INSECURE_COOKIES:-false}
+      # Number of trusted reverse-proxy hops in front of the app. Leave unset
+      # (off) when the port above is reached directly; set to 1 behind a single
+      # TLS-terminating proxy. Never enable it while the port is also directly
+      # reachable, or clients can spoof X-Forwarded-For.
+      - TRUST_PROXY=${TRUST_PROXY:-false}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
+      # No default: the initial admin is only created when a strong
+      # ADMIN_PASSWORD is provided (defaults and placeholders are rejected).
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/health"]
       interval: 30s

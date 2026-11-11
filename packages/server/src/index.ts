@@ -18,12 +18,13 @@ import { initEmailService } from './services/email.service.js';
 import { initGeoIp } from './services/analytics.service.js';
 import { globalRateLimit, avatarRateLimit } from './middleware/rate-limit.middleware.js';
 import { cleanupOldAuditLogs, createAuditLog } from './services/audit.service.js';
-import { getUserById, getUserByVerificationToken, verifyEmail } from './services/user.service.js';
+import { getUserById, getUserByVerificationToken } from './services/user.service.js';
+import { encryptLegacyPlaintextClientSecrets } from './services/client.service.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
 import { createInteractionRoutes } from './routes/interaction.routes.js';
-import { getInviteByCode, isInviteValid } from './services/invite.service.js';
+import { getInviteByCode, isInviteValid, completeEmailVerification } from './services/invite.service.js';
 import { getCorsOriginsSetting, isOriginAllowed } from './services/app-settings.service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,11 @@ async function main() {
   console.log(`SQLite main DB: ${mainDbPath}`);
   console.log('Database initialized');
 
+  const migratedSecrets = encryptLegacyPlaintextClientSecrets();
+  if (migratedSecrets > 0) {
+    console.log(`Encrypted ${migratedSecrets} client secret(s) that were stored in plaintext.`);
+  }
+
   initEmailService();
 
   if (config.GEOIP_DB_PATH) {
@@ -51,7 +57,22 @@ async function main() {
   app.set('view engine', 'ejs');
   app.set('views', path.resolve(__dirname, '../views'));
 
-  app.set('trust proxy', 1);
+  // Forwarded headers are honoured only for the proxies the operator
+  // declared via TRUST_PROXY; by default none are and req.ip is the socket
+  // peer address.
+  app.set('trust proxy', config.TRUST_PROXY);
+  if (config.TRUST_PROXY === false) {
+    console.log('TRUST_PROXY is off: X-Forwarded-* headers are ignored.');
+    if (config.isProd && config.OIDC_ISSUER.startsWith('https://')) {
+      console.warn(
+        'OIDC_ISSUER is https but no reverse proxy is trusted. If TLS is terminated by a proxy in ' +
+        'front of this server, set TRUST_PROXY to the number of proxy hops (usually 1); otherwise ' +
+        'secure cookies cannot be set and client IPs will be the proxy address.'
+      );
+    }
+  } else {
+    console.log(`Trusting reverse proxy: ${JSON.stringify(config.TRUST_PROXY)}`);
+  }
 
   const enforceBrowserSecurityHeaders = config.isProd && !config.INSECURE_COOKIES;
 
@@ -267,7 +288,7 @@ async function main() {
         res.redirect('/panel/login?verified=0');
         return;
       }
-      verifyEmail(user.id);
+      completeEmailVerification(user.id);
       createAuditLog({
         userId: user.id,
         action: 'user.email_verify',

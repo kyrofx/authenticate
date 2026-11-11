@@ -2,13 +2,30 @@ import { initDb, closeDb } from './index.js';
 import { runMigrations } from './schema.js';
 import { config } from '../config.js';
 import argon2 from 'argon2';
+import crypto from 'crypto';
 import { nanoid } from 'nanoid';
+import { encrypt } from '../utils/crypto.js';
+import { passwordPolicyProblem } from '../utils/password.js';
+import { encryptLegacyPlaintextClientSecrets } from '../services/client.service.js';
+
+// A random bootstrap password that satisfies the password policy.
+function generateBootstrapPassword(): string {
+  for (;;) {
+    const candidate = crypto.randomBytes(18).toString('base64url');
+    if (!passwordPolicyProblem(candidate)) return candidate;
+  }
+}
 
 async function seed() {
   console.log('Starting database seed...');
 
   const db = initDb(config.DATABASE_PATH);
   runMigrations(db);
+
+  const migratedSecrets = encryptLegacyPlaintextClientSecrets();
+  if (migratedSecrets > 0) {
+    console.log(`Encrypted ${migratedSecrets} client secret(s) that were stored in plaintext.`);
+  }
 
   const existingAdmin = db
     .prepare('SELECT id, email FROM users WHERE is_admin = 1 ORDER BY created_at ASC LIMIT 5')
@@ -29,18 +46,37 @@ async function seed() {
   }
 
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
+  const configuredPassword = process.env.ADMIN_PASSWORD;
+  let adminPassword: string;
+  let generatedPassword = false;
 
-  if (
-    config.isProd &&
-    (!process.env.ADMIN_PASSWORD || adminPassword === 'admin123')
-  ) {
+  if (configuredPassword) {
+    // The bootstrap administrator is held to the same policy as every other
+    // password, in every environment, and can never be a default or a value
+    // published in this repository (admin123, the `replace-with-...`
+    // placeholders from the example env files, ...).
+    const problem = passwordPolicyProblem(configuredPassword);
+    if (problem) {
+      console.error(
+        `Bootstrap skipped: ADMIN_PASSWORD was rejected (${problem}). ` +
+        'Set a strong, unique ADMIN_PASSWORD to create the initial admin user.'
+      );
+      closeDb();
+      return;
+    }
+    adminPassword = configuredPassword;
+  } else if (config.isProd) {
     console.warn(`Configured ADMIN_EMAIL for bootstrap: ${adminEmail}`);
     console.error(
-      'Production bootstrap skipped: ADMIN_PASSWORD is missing or default. Set a strong ADMIN_PASSWORD to create the initial admin user.'
+      'Production bootstrap skipped: ADMIN_PASSWORD is not set. Set a strong ADMIN_PASSWORD to create the initial admin user.'
     );
     closeDb();
     return;
+  } else {
+    // Development convenience without a repository-known credential: mint a
+    // one-off password and show it once.
+    adminPassword = generateBootstrapPassword();
+    generatedPassword = true;
   }
 
   console.log(`Creating admin user with email: ${adminEmail}`);
@@ -64,7 +100,12 @@ async function seed() {
   console.log('');
   console.log('Login credentials:');
   console.log(`  Email: ${adminEmail}`);
-  console.log(`  Password: ${'*'.repeat(adminPassword.length)}`);
+  if (generatedPassword) {
+    console.log(`  Password: ${adminPassword}`);
+    console.log('  (generated because ADMIN_PASSWORD was not set; shown only this once)');
+  } else {
+    console.log('  Password: (the ADMIN_PASSWORD you configured)');
+  }
   console.log('');
   console.log('IMPORTANT: Change this password after first login!');
 
@@ -81,7 +122,8 @@ async function seed() {
   `).run(
     demoClientId,
     clientId,
-    clientSecret,
+    // Encrypted at rest exactly like secrets created through the admin API.
+    encrypt(clientSecret, 'client-secret'),
     'Demo Application',
     'A demo OAuth client for testing',
     JSON.stringify(['http://localhost:5173/callback']),

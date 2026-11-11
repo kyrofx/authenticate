@@ -1,20 +1,17 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
-import * as jose from 'jose';
-import fs from 'fs';
-import path from 'path';
 import { validateApiKey, hasScope } from '../services/apikey.service.js';
 import { apiKeyRateLimit } from '../middleware/rate-limit.middleware.js';
 import {
   getUserById,
   getUserByEmail,
   getUserByUsername,
-  toPublicUser,
+  toApiUser,
   getUserRoles,
 } from '../services/user.service.js';
 import { getClientByClientId, listClients, toPublicClient } from '../services/client.service.js';
-import { config } from '../config.js';
-import type { ApiKey } from '../types/index.js';
+import { verifyAccessToken } from '../services/token-verification.service.js';
+import type { ApiKey, User } from '../types/index.js';
 
 const router = Router();
 
@@ -67,9 +64,19 @@ function requireScope(scope: string) {
 router.use(apiKeyRateLimit);
 router.use(apiKeyAuth);
 
+// Shape a user for this key. `user:read` exposes the basic profile only;
+// contact data (email, email_verified, phone) needs `user:read:email` and role
+// assignments need `user:read:roles`.
+function presentUser(apiKey: ApiKey, user: User) {
+  return toApiUser(user, {
+    includeContact: hasScope(apiKey, 'user:read:email'),
+    includeRoles: hasScope(apiKey, 'user:read:roles'),
+  });
+}
+
 /**
  * GET /api/v1/users/:identifier
- * Get user by ID, email, or username
+ * Get user by ID or username; by email only with user:read:email
  * Requires scope: user:read
  */
 router.get('/users/:identifier', requireScope('user:read'), (req: Request, res: Response) => {
@@ -77,7 +84,9 @@ router.get('/users/:identifier', requireScope('user:read'), (req: Request, res: 
 
   let user = getUserById(identifier);
 
-  if (!user && identifier.includes('@')) {
+  // Resolving an email address to an account is itself disclosure of contact
+  // data, so it is only available to keys that may read emails.
+  if (!user && identifier.includes('@') && hasScope(req.apiKey!, 'user:read:email')) {
     user = getUserByEmail(identifier);
   }
 
@@ -85,25 +94,20 @@ router.get('/users/:identifier', requireScope('user:read'), (req: Request, res: 
     user = getUserByUsername(identifier);
   }
 
-  if (!user) {
+  if (!user || user.is_disabled) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
 
-  if (user.is_disabled) {
-    res.status(404).json({ error: 'User not found' });
-    return;
-  }
-
-  res.json(toPublicUser(user));
+  res.json(presentUser(req.apiKey!, user));
 });
 
 /**
  * GET /api/v1/users/:id/roles
  * Get user roles
- * Requires scope: user:read
+ * Requires scope: user:read:roles
  */
-router.get('/users/:id/roles', requireScope('user:read'), (req: Request, res: Response) => {
+router.get('/users/:id/roles', requireScope('user:read:roles'), (req: Request, res: Response) => {
   const user = getUserById(req.params.id as string);
 
   if (!user || user.is_disabled) {
@@ -118,20 +122,20 @@ router.get('/users/:id/roles', requireScope('user:read'), (req: Request, res: Re
 /**
  * POST /api/v1/users/batch
  * Get multiple users by IDs
- * Requires scope: user:read
+ * Requires scope: user:batch
  */
 const batchUsersSchema = z.object({
-  ids: z.array(z.string()).max(100),
+  ids: z.array(z.string().max(128)).max(100),
 });
 
-router.post('/users/batch', requireScope('user:read'), (req: Request, res: Response) => {
+router.post('/users/batch', requireScope('user:batch'), (req: Request, res: Response) => {
   try {
     const { ids } = batchUsersSchema.parse(req.body);
 
     const users = ids
       .map((id) => getUserById(id))
-      .filter((user) => user && !user.is_disabled)
-      .map((user) => toPublicUser(user!));
+      .filter((user): user is User => Boolean(user) && !user!.is_disabled)
+      .map((user) => presentUser(req.apiKey!, user));
 
     res.json({ users });
   } catch (error) {
@@ -153,32 +157,21 @@ router.get('/users/:id/exists', requireScope('user:read'), (req: Request, res: R
   res.json({ exists: user !== null && !user.is_disabled });
 });
 
-// Cache the imported verification key at module scope so we don't hit the
-// filesystem on every verify-token call.
-let cachedVerificationKey: { key: jose.KeyLike; loadedAt: number } | null = null;
-const VERIFICATION_KEY_TTL_MS = 60 * 60 * 1000;
-
-async function getVerificationKey(): Promise<jose.KeyLike> {
-  const now = Date.now();
-  if (cachedVerificationKey && now - cachedVerificationKey.loadedAt < VERIFICATION_KEY_TTL_MS) {
-    return cachedVerificationKey.key;
-  }
-  const publicKeyPath = path.resolve(config.resolvePath(config.JWT_PUBLIC_KEY_PATH));
-  const publicKeyPem = fs.readFileSync(publicKeyPath, 'utf-8');
-  const key = await jose.importSPKI(publicKeyPem, 'RS256');
-  cachedVerificationKey = { key, loadedAt: now };
-  return key;
-}
-
 const verifyTokenSchema = z.object({
   token: z.string().min(1).max(8192),
-  // Optional audience the caller expects; if supplied we enforce it.
+  // Audience the caller expects. JWT access tokens are checked against the
+  // issuer when this is omitted; it is never optional for them.
   audience: z.string().min(1).max(256).optional(),
+  // client_id the token must have been issued to. Callers should always send
+  // their own client_id so a token minted for a different application is
+  // not accepted.
+  clientId: z.string().min(1).max(256).optional(),
 });
 
 /**
  * POST /api/v1/verify-token
- * Verify an access token and return user info
+ * Verify an access token against signature, type, audience, client and the
+ * current state of the user, client and grant.
  * Requires scope: token:verify
  */
 router.post('/verify-token', requireScope('token:verify'), async (req: Request, res: Response) => {
@@ -187,33 +180,43 @@ router.post('/verify-token', requireScope('token:verify'), async (req: Request, 
     res.status(400).json({ error: 'Invalid input', details: parsed.error.errors });
     return;
   }
-  const { token, audience } = parsed.data;
+  const { token, audience, clientId } = parsed.data;
 
   try {
-    const publicKey = await getVerificationKey();
+    const verified = await verifyAccessToken(token, { audience, clientId });
+    if (!verified) {
+      res.json({ active: false });
+      return;
+    }
 
-    const { payload } = await jose.jwtVerify(token, publicKey, {
-      issuer: config.OIDC_ISSUER,
-      // Pin the algorithm explicitly — protects against accidental acceptance
-      // of `alg: none` or HS256 if a future jose change relaxes the default.
-      algorithms: ['RS256'],
-      ...(audience ? { audience } : {}),
-    });
+    const includeContact = verified.user !== null && hasScope(req.apiKey!, 'user:read:email');
 
     res.json({
       active: true,
-      sub: payload.sub,
-      email: payload.email,
-      email_verified: payload.email_verified,
-      exp: payload.exp,
-      iat: payload.iat,
-      iss: payload.iss,
-      aud: payload.aud,
+      token_type: 'access_token',
+      sub: verified.sub,
+      client_id: verified.clientId,
+      scope: verified.scope,
+      exp: verified.exp,
+      iat: verified.iat,
+      iss: verified.iss,
+      aud: verified.aud,
+      ...(verified.cnf ? { cnf: verified.cnf } : {}),
+      ...(includeContact
+        ? { email: verified.user!.email, email_verified: Boolean(verified.user!.email_verified) }
+        : {}),
     });
-  } catch {
+  } catch (error) {
+    console.error('Token verification error:', (error as Error)?.message);
     res.json({ active: false });
   }
 });
+
+function boundedInt(raw: unknown, fallback: number, min: number, max: number): number {
+  const parsed = typeof raw === 'string' ? Number.parseInt(raw, 10) : NaN;
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
 
 /**
  * GET /api/v1/clients
@@ -221,9 +224,11 @@ router.post('/verify-token', requireScope('token:verify'), async (req: Request, 
  * Requires scope: client:read
  */
 router.get('/clients', requireScope('client:read'), (req: Request, res: Response) => {
-  const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
-  const offset = parseInt(req.query.offset as string) || 0;
-  const search = req.query.search as string | undefined;
+  // Bounded on both ends: a negative LIMIT reaches SQLite as "no limit" and
+  // would return the whole client inventory in one response.
+  const limit = boundedInt(req.query.limit, 20, 1, 100);
+  const offset = boundedInt(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const search = typeof req.query.search === 'string' ? req.query.search.slice(0, 200) : undefined;
 
   const { clients, total } = listClients({ limit, offset, search });
 

@@ -29,6 +29,11 @@ export interface User {
   timezone: string | null;
   metadata: string | null;
   invited_by: string | null;
+  // Set for accounts registered through an email-locked invite: sign-in is
+  // refused until email_verified = 1.
+  email_verification_required: number;
+  // OAuth tokens issued at or before this timestamp are treated as revoked.
+  tokens_revoked_at: number | null;
 }
 
 export interface OAuthClient {
