@@ -123,3 +123,17 @@ export const apiKeyRateLimit = rateLimit({
     return getClientIpKey(req);
   },
 });
+
+// Per-IP limit for the bearer-token account API (/api/account). It answers in
+// JSON itself: rateLimitHandler picks JSON by req.path, which is relative to
+// the mount point inside a router and so never starts with /api/ there.
+export const accountApiRateLimit = rateLimit({
+  windowMs: config.RATE_LIMIT_WINDOW_MS,
+  max: config.RATE_LIMIT_MAX_REQUESTS,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req: Request, res: Response) => {
+    res.status(429).json({ error: 'Too many requests. Try again later.' });
+  },
+  keyGenerator: getClientIpKey,
+});

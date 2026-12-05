@@ -18,6 +18,21 @@ const envSchema = z.object({
   OIDC_ISSUER: z.string().url().default('http://localhost:3000'),
   OIDC_COOKIE_KEYS: z.string().transform((s) => s.split(',')),
 
+  // Resource indicators (RFC 8707), besides the issuer itself, that clients
+  // may request access tokens for. Comma-separated absolute URLs, compared
+  // exactly (no trailing-slash normalisation); each becomes the `aud` of the
+  // tokens issued for it. Any other `resource` is refused with invalid_target.
+  OIDC_RESOURCE_SERVERS: z
+    .string()
+    .default('')
+    .transform((s) => s.split(',').map((entry) => entry.trim()).filter(Boolean))
+    .refine(
+      (list) => list.every((entry) => {
+        try { return !new URL(entry).href.includes('#'); } catch { return false; }
+      }),
+      'must be a comma-separated list of absolute URLs without fragments'
+    ),
+
   JWT_PRIVATE_KEY_PATH: z.string().default('../../data/keys/private.pem'),
   JWT_PUBLIC_KEY_PATH: z.string().default('../../data/keys/public.pem'),
 

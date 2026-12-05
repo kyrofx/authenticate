@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
+import { config } from '../config.js';
 import type { User, PublicUser } from '../types/index.js';
 
 const ARGON2_OPTIONS: argon2.Options = {
@@ -65,6 +66,21 @@ export function toPublicUser(user: User): PublicUser {
     metadata: user.metadata ? JSON.parse(user.metadata) : null,
     roles,
   };
+}
+
+// avatar_url is stored as a path on this server (/uploads/avatars/...) or, when
+// an administrator set it, as an absolute https URL. Clients outside the
+// dashboard (the OIDC `picture` claim, the account API) need an absolute https
+// URL, resolved against the public BASE_URL. Anything else yields null.
+export function publicAvatarUrl(avatarUrl: string | null | undefined): string | null {
+  if (!avatarUrl) return null;
+  try {
+    const url = new URL(avatarUrl, config.BASE_URL);
+    if (url.protocol !== 'https:' && url.origin !== new URL(config.BASE_URL).origin) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
 }
 
 export interface CreateUserOptions {

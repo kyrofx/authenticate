@@ -23,6 +23,7 @@ import { encryptLegacyPlaintextClientSecrets } from './services/client.service.j
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import publicApiRoutes from './routes/public-api.routes.js';
+import accountRoutes from './routes/account.routes.js';
 import { createInteractionRoutes } from './routes/interaction.routes.js';
 import { getInviteByCode, isInviteValid, completeEmailVerification } from './services/invite.service.js';
 import { getCorsOriginsSetting, isOriginAllowed } from './services/app-settings.service.js';
@@ -124,6 +125,12 @@ async function main() {
       referrerPolicy: { policy: 'no-referrer' },
     })
   );
+
+  // Account API for OAuth clients. It authenticates with bearer tokens only,
+  // so it is mounted ahead of the credentialed CORS middleware and the cookie
+  // parser: no CORS headers, no cookies. It sets its own rate limit and
+  // Cache-Control.
+  app.use('/api/account', accountRoutes);
 
   app.use(
     cors({

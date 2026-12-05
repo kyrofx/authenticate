@@ -77,9 +77,9 @@ import { THEME_COOKIE_NAME } from '../utils/theme.js';
 const router = Router();
 
 const dataDir = path.dirname(config.resolvePath(config.DATABASE_PATH));
-const avatarsDir = path.resolve(dataDir, 'uploads/avatars');
+export const avatarsDir = path.resolve(dataDir, 'uploads/avatars');
 
-function safeDeleteFile(baseDir: string, storedPath: string): void {
+export function safeDeleteFile(baseDir: string, storedPath: string): void {
   const resolved = path.resolve(dataDir, storedPath.replace(/^\//, ''));
   const expectedBase = path.resolve(baseDir);
   if (!resolved.startsWith(expectedBase + path.sep) && resolved !== expectedBase) return;
@@ -799,7 +799,7 @@ router.get('/me', authMiddleware, (req: Request, res: Response) => {
   });
 });
 
-const profileUpdateSchema = z.object({
+export const profileUpdateSchema = z.object({
   username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional().nullable(),
   displayName: z.string().max(100).optional().nullable(),
   firstName: z.string().max(50).optional().nullable(),

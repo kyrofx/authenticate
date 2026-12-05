@@ -40,6 +40,8 @@ export interface VerifiedAccessToken {
 export interface VerifyAccessTokenOptions {
   audience?: string;
   clientId?: string;
+  // Seconds of leeway for exp/nbf/iat on JWTs. Default: none.
+  clockTolerance?: number;
 }
 
 interface TokenFacts {
@@ -56,13 +58,14 @@ interface TokenFacts {
   clientOnly: boolean;
 }
 
-async function readJwtAccessToken(token: string, audience: string): Promise<TokenFacts | null> {
+async function readJwtAccessToken(token: string, audience: string, clockTolerance?: number): Promise<TokenFacts | null> {
   try {
     const { payload } = await jose.jwtVerify(token, getSigningPublicKey(), {
       issuer: config.OIDC_ISSUER,
       // Pin the algorithm explicitly; never trust the header to pick it.
       algorithms: ['RS256'],
       audience,
+      clockTolerance,
       // RFC 9068 access tokens only. ID tokens carry typ "JWT" (or none) and
       // are signed by the same key, so without this they verified as active.
       typ: 'at+jwt',
@@ -127,7 +130,7 @@ export async function verifyAccessToken(
 ): Promise<VerifiedAccessToken | null> {
   const isJwt = token.split('.').length === 3;
   const facts = isJwt
-    ? await readJwtAccessToken(token, options.audience ?? config.OIDC_ISSUER)
+    ? await readJwtAccessToken(token, options.audience ?? config.OIDC_ISSUER, options.clockTolerance)
     : await readOpaqueAccessToken(token, options.audience);
 
   if (!facts || !facts.sub || !facts.clientId) return null;

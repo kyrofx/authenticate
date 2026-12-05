@@ -1,4 +1,4 @@
-import Provider, { Configuration, interactionPolicy } from 'oidc-provider';
+import Provider, { Configuration, errors, interactionPolicy } from 'oidc-provider';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -7,7 +7,7 @@ import { config } from '../config.js';
 import { SQLiteAdapter } from './adapter.js';
 import { findClient } from './client-adapter.js';
 import { loadSigningKeyPair } from './keys.js';
-import { getUserById, getUserByEmail } from '../services/user.service.js';
+import { getUserById, getUserByEmail, publicAvatarUrl } from '../services/user.service.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
 import { isPrivateOrLoopbackHost } from '../utils/ip.js';
@@ -77,6 +77,19 @@ function userCodeErrorMessage(err: { name?: string; error_description?: string }
 
 const DEFAULT_ACCESS_TOKEN_TTL = 60 * 60;
 const DEFAULT_REFRESH_TOKEN_TTL = 14 * 24 * 60 * 60;
+
+const RESOURCE_SERVER_SCOPE = 'openid profile email offline_access';
+
+// Scopes an access token may carry for a resource indicator, or undefined if
+// Aegis does not issue tokens for it. The issuer is the account API
+// (/api/account), which also accepts `profile:write`; the other APIs are the
+// ones listed in OIDC_RESOURCE_SERVERS. Without this allowlist any absolute
+// URL a client sent as `resource` became the audience of a signed token.
+export function resourceServerScope(resourceIndicator: string): string | undefined {
+  if (resourceIndicator === config.OIDC_ISSUER) return `${RESOURCE_SERVER_SCOPE} profile:write`;
+  if (config.OIDC_RESOURCE_SERVERS.includes(resourceIndicator)) return RESOURCE_SERVER_SCOPE;
+  return undefined;
+}
 
 // Current per-client access decision, evaluated against the live
 // client_user_authorizations table on every authorization request. This is
@@ -226,7 +239,7 @@ export async function createOidcProvider(): Promise<Provider> {
             preferred_username: user.username || undefined,
             given_name: user.first_name || undefined,
             family_name: user.last_name || undefined,
-            picture: user.avatar_url || undefined,
+            picture: publicAvatarUrl(user.avatar_url) || undefined,
           };
         },
       };
@@ -347,13 +360,23 @@ export async function createOidcProvider(): Promise<Provider> {
       resourceIndicators: {
         enabled: true,
         defaultResource: () => config.OIDC_ISSUER,
-        getResourceServerInfo: (_ctx, _resourceIndicator, client) => ({
-          scope: 'openid profile email offline_access',
-          accessTokenTTL: clientTtl(client, 'access_token_ttl') ?? DEFAULT_ACCESS_TOKEN_TTL,
-          accessTokenFormat: 'jwt',
-        }),
+        getResourceServerInfo: (_ctx, resourceIndicator, client) => {
+          const scope = resourceServerScope(resourceIndicator);
+          if (!scope) throw new errors.InvalidTarget();
+          return {
+            scope,
+            accessTokenTTL: clientTtl(client, 'access_token_ttl') ?? DEFAULT_ACCESS_TOKEN_TTL,
+            accessTokenFormat: 'jwt',
+          };
+        },
       },
     },
+
+    // Scopes the provider recognises besides those that name claims
+    // (profile, email). Listing `profile:write` here makes the per-client
+    // `scope` allowlist apply to it: a client can only request it when its
+    // registration includes it. The account API is its only consumer.
+    scopes: ['openid', 'offline_access', 'profile:write'],
 
     pkce: {
       // PKCE is required for every authorization_code client. No opt-out — the
@@ -472,8 +495,12 @@ export async function createOidcProvider(): Promise<Provider> {
         const resource = ctx.oidc.params?.resource as string | string[] | undefined;
         const resources = Array.isArray(resource) ? resource : resource ? [resource] : [config.OIDC_ISSUER];
         for (const r of resources) {
-          if (scope) {
-            grant.addResourceScope(r, scope);
+          // Only the scopes that resource server defines; the authorization
+          // code exchange copies the grant's resource scopes into the token.
+          const available = new Set((resourceServerScope(r) ?? '').split(' '));
+          const resourceScope = (scope ?? '').split(' ').filter((s) => available.has(s)).join(' ');
+          if (resourceScope) {
+            grant.addResourceScope(r, resourceScope);
           }
         }
 

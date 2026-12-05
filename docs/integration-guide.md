@@ -23,6 +23,7 @@ This guide covers how to integrate your application with Aegis as an OAuth 2.0 /
   - [Get User Roles](#get-user-roles)
   - [Batch User Lookup](#batch-user-lookup)
   - [Check User Existence](#check-user-existence)
+- [Account API (User Access Tokens)](#account-api-user-access-tokens)
 - [Avatars and Media](#avatars-and-media)
   - [Avatar Endpoint](#avatar-endpoint)
   - [Direct File URLs](#direct-file-urls)
@@ -332,6 +333,58 @@ Authorization: Bearer {API_KEY}
 
 ---
 
+## Account API (User Access Tokens)
+
+Lets an application read and edit the signed-in user's own Aegis profile (name, username, bio, avatar) with the user's access token. Aegis is the source of truth for these fields.
+
+| Method | Path | Required scope |
+|--------|------|----------------|
+| `GET` | `/api/account/profile` | `profile` |
+| `PATCH` | `/api/account/profile` | `profile:write` |
+| `POST` | `/api/account/avatar` | `profile:write` |
+| `DELETE` | `/api/account/avatar` | `profile:write` |
+
+**Token requirements.** `Authorization: Bearer {ACCESS_TOKEN}` with a JWT access token (`typ: at+jwt`, RS256) issued by Aegis for the resource `{ISSUER}` (its `aud` must be the issuer). Tokens for other resources, ID tokens, client-credentials tokens and DPoP-bound tokens are refused. The user must still exist, be enabled and not locked, still be authorized for the client, and still hold a grant for it. Requests carry no cookies and get no CORS headers; the API is meant for native and server-side clients.
+
+**Getting a token for this API.** Include `resource={ISSUER}` at `/authorize` and send `resource={ISSUER}` at the token endpoint (code exchange or refresh). The client's registered `scope` must include `profile:write` to request it. Each access token has exactly one audience; to also call another API, list both resources at `/authorize` and pick one per token request. With the `openid` scope, a token request without `resource` returns an opaque UserInfo token that this API does not accept.
+
+**Response** (all four endpoints):
+
+```json
+{
+  "id": "V1StGXR8_Z5jdHi6B-myT",
+  "email": "user@example.com",
+  "emailVerified": true,
+  "username": "ada",
+  "displayName": "Ada",
+  "firstName": "Ada",
+  "lastName": "Lovelace",
+  "bio": "Hi",
+  "avatarUrl": "https://auth.example.com/uploads/avatars/V1StGXR8_Z5jdHi6B-myT-abc123def456.jpg",
+  "updatedAt": "2026-12-04T12:00:00.000Z"
+}
+```
+
+`email` and `emailVerified` are only present when the token also carries the `email` scope. `avatarUrl` is an absolute URL or `null`. `updatedAt` is the account's last-modified time, which also changes on sign-in.
+
+**PATCH /api/account/profile** takes a JSON object with any subset of `username`, `displayName`, `firstName`, `lastName`, `bio`. `null` clears a field; unknown keys are rejected. Limits: `username` 3-32 characters of `A-Z a-z 0-9 _ -` (stored lower-case), `displayName` 100, `firstName` and `lastName` 50, `bio` 500.
+
+**POST /api/account/avatar** takes `multipart/form-data` with one file in the field `file`, at most 2 MB. The file type is detected from its contents (JPEG, PNG, GIF or WebP); the declared Content-Type and filename are ignored. The previous avatar file is deleted. **DELETE /api/account/avatar** removes it.
+
+**Errors:**
+
+| Status | Body | Notes |
+|--------|------|-------|
+| `400` | `{ "error": "Invalid input", "details": [...] }` | Validation, malformed JSON, missing or non-image file, file too large |
+| `401` | `{ "error": "invalid_token" }` | `WWW-Authenticate: Bearer error="invalid_token"` (just `Bearer` when no token was sent) |
+| `403` | `{ "error": "insufficient_scope", "scope": "profile:write" }` | `WWW-Authenticate: Bearer error="insufficient_scope", scope="profile:write"` |
+| `409` | `{ "error": "Username already taken" }` | |
+| `429` | `{ "error": "Too many requests. Try again later." }` | Per IP, `RATE_LIMIT_MAX_REQUESTS` per `RATE_LIMIT_WINDOW_MS` |
+
+JWT access tokens are not stored by Aegis and cannot be revoked individually; they last `access_token_ttl` (1 hour unless set on the client). This API rejects them early once the user has no grant left for the client, the user's tokens were revoked (password change, sign out everywhere), or the user or client is disabled.
+
+---
+
 ## Avatars and Media
 
 Aegis serves uploaded media (avatars, client backgrounds) publicly with full cross-origin support. External applications can reference these files directly without any authentication.
@@ -428,13 +481,11 @@ if (res.ok) {
 
 **Using the avatar URL from the OIDC userinfo/ID token:**
 
-The `picture` claim in the userinfo response and ID token contains the avatar path. Build the full URL by prepending your Aegis server URL:
+The `picture` claim in the userinfo response and ID token is an absolute URL. Use it as is:
 
 ```js
 const userinfo = await getUserInfo(accessToken);
-const avatarUrl = userinfo.picture
-  ? `${AUTH_SERVER}${userinfo.picture}`
-  : "/default-avatar.png";
+const avatarUrl = userinfo.picture || "/default-avatar.png";
 ```
 
 ---
@@ -854,7 +905,8 @@ const authUrl = client.authorizationUrl({
 |-------|----------------|
 | `openid` | `sub` |
 | `email` | `email`, `email_verified` |
-| `profile` | `name`, `preferred_username`, `given_name`, `family_name`, `picture` |
+| `profile` | `name`, `preferred_username`, `given_name`, `family_name`, `picture` (absolute URL) |
+| `profile:write` | None. Lets the [Account API](#account-api-user-access-tokens) edit the profile; the client's registered `scope` must include it |
 
 Request scopes as a space-separated string: `scope=openid profile email`
 
