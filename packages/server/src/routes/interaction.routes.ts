@@ -19,6 +19,7 @@ import { getClientIp, getUserAgent } from '../utils/request.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
+import { addFormActionSource, formActionSourceFor } from '../utils/csp.js';
 import { authRateLimit, emailRateLimit } from '../middleware/rate-limit.middleware.js';
 
 function renderErrorPage(
@@ -128,6 +129,21 @@ const loginBodySchema = z.object({
 export function createInteractionRoutes(provider: Provider): Router {
   const router = Router();
   const formParser = urlencoded({ extended: true });
+
+  // Pages here hold the login and consent forms. Let the browser follow the
+  // provider's final redirect after they are posted, even when it goes to a
+  // native app's custom scheme (see utils/csp.ts). Only the redirect_uri of
+  // this interaction is added, and the provider has already validated it.
+  router.use('/:uid', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const details = await provider.interactionDetails(req, res);
+      const source = formActionSourceFor(details.params.redirect_uri);
+      if (source) addFormActionSource(res, source);
+    } catch {
+      // A missing or expired interaction is reported by the route handlers.
+    }
+    next();
+  });
 
   router.get('/:uid', async (req: Request, res: Response) => {
     try {
