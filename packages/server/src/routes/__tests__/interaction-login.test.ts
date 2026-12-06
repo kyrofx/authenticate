@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import express from 'express';
 import fs from 'fs';
 import os from 'os';
@@ -11,6 +11,7 @@ import { createInteractionRoutes } from '../interaction.routes.js';
 import { createUser, getUserById } from '../../services/user.service.js';
 import { enableTotp, generateRecoveryCodes } from '../../services/totp.service.js';
 import { createClient } from '../../services/client.service.js';
+import { setTurnstileSettings } from '../../services/app-settings.service.js';
 import { authorizeUserForClient } from '../../services/client-authorization.service.js';
 import type { OAuthClient, User } from '../../types/index.js';
 
@@ -71,6 +72,7 @@ describe('POST /interaction/:uid/login', () => {
       cb(null, JSON.stringify({
         error: locals.error ?? null,
         requiresTwoFactor: locals.requiresTwoFactor ?? null,
+        turnstileSiteKey: locals.turnstileSiteKey ?? null,
         title: locals.title ?? null,
       }));
     });
@@ -111,7 +113,7 @@ describe('POST /interaction/:uid/login', () => {
       redirect: 'manual',
     });
     const text = await res.text();
-    let body: { error?: string; requiresTwoFactor?: boolean } = {};
+    let body: { error?: string; requiresTwoFactor?: boolean; turnstileSiteKey?: string | null } = {};
     try { body = JSON.parse(text); } catch { /* redirect / empty */ }
     return { status: res.status, body };
   }
@@ -128,6 +130,47 @@ describe('POST /interaction/:uid/login', () => {
 
     const step2 = await post(uid, { totpCode: currentTotp() });
     expect(step2.status).toBe(302);
+  });
+
+  it('checks the captcha once: the code step neither shows nor verifies it', async () => {
+    setTurnstileSettings({ siteKey: 'site-key', secretKey: 'secret-key' });
+    const user = await totpUser('captcha@example.com');
+    const uid = nextUid();
+
+    // Cloudflare accepts each token once, as the real siteverify does.
+    const realFetch = globalThis.fetch;
+    const seen = new Set<string>();
+    let verifications = 0;
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).includes('/turnstile/v0/siteverify')) {
+        verifications++;
+        const token = (init!.body as URLSearchParams).get('response')!;
+        const success = !seen.has(token);
+        seen.add(token);
+        return new Response(JSON.stringify({ success }), { status: 200 });
+      }
+      return realFetch(input as never, init);
+    });
+
+    try {
+      const step1 = await post(uid, {
+        email: user.email, password: PASSWORD, 'cf-turnstile-response': 'token-1',
+      });
+      expect(step1.status).toBe(200);
+      expect(step1.body.requiresTwoFactor).toBe(true);
+      // No widget on the code step.
+      expect(step1.body.turnstileSiteKey).toBeNull();
+
+      const wrong = await post(uid, { totpCode: wrongTotp() });
+      expect(wrong.status).toBe(401);
+      expect(wrong.body.turnstileSiteKey).toBeNull();
+
+      const step2 = await post(uid, { totpCode: currentTotp() });
+      expect(step2.status).toBe(302);
+      expect(verifications).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('answers failed second-factor attempts with 4xx and locks the account', async () => {

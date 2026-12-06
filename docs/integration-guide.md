@@ -51,7 +51,7 @@ Aegis is a standards-compliant OpenID Connect (OIDC) provider. Any application t
 |------|-------|
 | Protocol | OAuth 2.0 + OpenID Connect 1.0 |
 | Required flow | Authorization Code with PKCE (S256) |
-| Token format | JWT (RS256) |
+| Token format | JWT (RS256; ML-DSA-65 optional, see [Post-quantum signatures](#post-quantum-signatures)) |
 | Discovery URL | `{ISSUER}/.well-known/openid-configuration` |
 | Default scopes | `openid profile email` |
 
@@ -220,6 +220,15 @@ This returns all endpoints, supported scopes, signing algorithms, and other meta
 | ID Token | JWT (RS256) | 1 hour | User identity claims for your app |
 | Refresh Token | Opaque | 14 days | Get new access tokens silently |
 | Authorization Code | Opaque | 60 seconds | One-time use, exchanged for tokens |
+
+### Post-quantum signatures
+
+Aegis publishes a second signing key in its JWKS: ML-DSA-65 (FIPS 204), as a JWK with `kty: "AKP"`. RS256 remains the default, so nothing changes for existing clients. A JWKS consumer that does not know the `AKP` key type should skip that entry; select keys by `kid` and `alg`, not by position.
+
+- **ID tokens.** An administrator can switch a client with `PATCH /api/admin/clients/{id}` and `{"idTokenSignedResponseAlg": "ML-DSA-65"}`. Do this only when the client's JWT library verifies ML-DSA (for example `jose` 6.1 or later on Node.js 24.7 or later).
+- **Access tokens.** `OIDC_ACCESS_TOKEN_SIGNING_ALG=ML-DSA-65` signs every JWT access token with the ML-DSA key. The account API and `/api/v1/verify-token` accept both algorithms; any other API that verifies these tokens itself must support ML-DSA first.
+
+ML-DSA needs Node.js 24.7 or later on the server. On an older runtime the key is not created and only RS256 is offered.
 
 Access and ID tokens can be verified locally using the public key from the JWKS endpoint:
 

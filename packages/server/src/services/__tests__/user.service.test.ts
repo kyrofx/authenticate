@@ -14,7 +14,10 @@ import {
   assignRoleToUser,
   removeRoleFromUser,
   getUserRoles,
+  isAccountPqSecured,
+  markAccountPqSecured,
 } from '../user.service.js';
+import { isLegacyPlaintextSecret, decryptStoredSecret } from '../../utils/crypto.js';
 
 describe('user.service', () => {
   beforeEach(() => {
@@ -179,6 +182,31 @@ describe('user.service', () => {
     it('getLockoutRemaining returns 0 when not locked', async () => {
       const user = await createUser('nolock2@example.com', 'password123');
       expect(getLockoutRemaining(user)).toBe(0);
+    });
+  });
+
+  describe('post-quantum account flag', () => {
+    it('marks new accounts as secured from the start', async () => {
+      const user = await createUser('new@example.com', 'password123');
+      expect(isAccountPqSecured(user)).toBe(true);
+    });
+
+    it('upgrades an account that predates the rollout', async () => {
+      const created = await createUser('old@example.com', 'password123');
+      // As the migration leaves an existing account: no flag, and here a
+      // two-factor secret still stored in the oldest (plaintext) format.
+      const legacySecret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+      getTestDb()
+        .prepare('UPDATE users SET pq_secured_at = NULL, totp_secret = ?, totp_enabled = 1 WHERE id = ?')
+        .run(legacySecret, created.id);
+      expect(isAccountPqSecured(getUserById(created.id)!)).toBe(false);
+
+      markAccountPqSecured(created.id);
+
+      const upgraded = getUserById(created.id)!;
+      expect(isAccountPqSecured(upgraded)).toBe(true);
+      expect(isLegacyPlaintextSecret(upgraded.totp_secret!, 'totp-secret')).toBe(false);
+      expect(decryptStoredSecret(upgraded.totp_secret!, 'totp-secret')).toBe(legacySecret);
     });
   });
 

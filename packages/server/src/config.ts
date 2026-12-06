@@ -36,6 +36,30 @@ const envSchema = z.object({
   JWT_PRIVATE_KEY_PATH: z.string().default('../../data/keys/private.pem'),
   JWT_PUBLIC_KEY_PATH: z.string().default('../../data/keys/public.pem'),
 
+  // Post-quantum signing key (ML-DSA-65, FIPS 204). Generated on first start
+  // next to the RSA key unless a path is given. Needs Node.js 24.7 or later;
+  // on older runtimes the key is skipped and only RS256 is offered.
+  JWT_PQ_PRIVATE_KEY_PATH: z.string().optional(),
+
+  // Algorithm for JWT access tokens. RS256 keeps every existing resource
+  // server working. ML-DSA-65 signs them with the post-quantum key; switch
+  // only once every API that verifies these tokens supports it. Aegis's own
+  // account API and /api/v1/verify-token accept both.
+  OIDC_ACCESS_TOKEN_SIGNING_ALG: z.enum(['RS256', 'ML-DSA-65']).default('RS256'),
+
+  // TLS key exchange for connections this server makes (Turnstile, email,
+  // client JWKS and logout endpoints) and, with TLS_CERT_PATH, accepts.
+  //   prefer-pq   hybrid post-quantum X25519MLKEM768 first, classical fallback
+  //   require-pq  X25519MLKEM768 only; peers without it are refused
+  //   default     whatever the Node.js runtime does
+  TLS_KEY_EXCHANGE: z.enum(['prefer-pq', 'require-pq', 'default']).default('prefer-pq'),
+
+  // Optional: serve HTTPS directly (TLS 1.3 only) instead of plain HTTP.
+  // Leave unset when a reverse proxy terminates TLS and reaches this server
+  // over HTTP. Set both or neither.
+  TLS_CERT_PATH: z.string().optional(),
+  TLS_KEY_PATH: z.string().optional(),
+
   ADMIN_SESSION_SECRET: z.string().min(16),
   ADMIN_SESSION_MAX_AGE: z.coerce.number().default(86400000),
 
@@ -115,6 +139,11 @@ const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error('Invalid environment variables:');
   console.error(parsed.error.format());
+  process.exit(1);
+}
+
+if (Boolean(parsed.data.TLS_CERT_PATH) !== Boolean(parsed.data.TLS_KEY_PATH)) {
+  console.error('TLS_CERT_PATH and TLS_KEY_PATH must be set together.');
   process.exit(1);
 }
 

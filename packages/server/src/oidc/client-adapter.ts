@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { decryptStoredSecret } from '../utils/crypto.js';
 import type { OAuthClient } from '../types/index.js';
+import { loadPqSigningKeyPair, PQ_SIGNING_ALG } from './keys.js';
 import type { ClientMetadata, ResponseType } from 'oidc-provider';
 
 export function findClient(clientId: string): ClientMetadata | undefined {
@@ -88,8 +89,11 @@ export function findClient(clientId: string): ClientMetadata | undefined {
   }
 
   if (client.id_token_signed_response_alg) {
+    const alg = client.id_token_signed_response_alg as 'RS256' | 'ES256' | 'ML-DSA-65';
+    // A client set to ML-DSA-65 falls back to RS256 on a runtime that has no
+    // ML-DSA key, rather than failing every sign-in.
     metadata.id_token_signed_response_alg =
-      client.id_token_signed_response_alg as 'RS256' | 'ES256';
+      alg === PQ_SIGNING_ALG && !loadPqSigningKeyPair() ? 'RS256' : alg;
   }
 
   if (client.jwks_uri) {

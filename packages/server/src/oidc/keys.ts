@@ -43,7 +43,9 @@ export function loadSigningKeyPair(): SigningKeyPair {
 
   if (!fs.existsSync(privateKeyPath)) {
     console.log('Generating new RSA key pair...');
-    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    // 3072 bits (~128-bit classical security). Existing 2048-bit keys keep
+    // working; this only applies to keys generated from now on.
+    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
 
     const keyDir = path.dirname(privateKeyPath);
     if (!fs.existsSync(keyDir)) {
@@ -92,7 +94,92 @@ export function getSigningPublicKey(): crypto.KeyObject {
   return loadSigningKeyPair().publicKey;
 }
 
+// ---------------------------------------------------------------------------
+// Post-quantum signing key
+//
+// RSA signatures can be forged by a large enough quantum computer. ML-DSA-65
+// (FIPS 204, NIST security category 3) is published in the JWKS alongside
+// the RSA key so relying parties can move to it without a flag day: RS256
+// stays the default, ML-DSA-65 is opt-in per client (ID tokens) and per
+// deployment (access tokens).
+
+export const PQ_SIGNING_ALG = 'ML-DSA-65';
+
+let pqCached: SigningKeyPair | null | undefined;
+
+function generateMlDsaPrivateKey(): crypto.KeyObject {
+  // Not in the @types/node release this project builds against.
+  const generate = crypto.generateKeyPairSync as unknown as (
+    type: string
+  ) => { privateKey: crypto.KeyObject };
+  return generate('ml-dsa-65').privateKey;
+}
+
+function pqPrivateKeyPath(): string {
+  if (config.JWT_PQ_PRIVATE_KEY_PATH) return config.resolvePath(config.JWT_PQ_PRIVATE_KEY_PATH);
+  return path.join(
+    path.dirname(config.resolvePath(config.JWT_PRIVATE_KEY_PATH)),
+    'private-ml-dsa-65.pem'
+  );
+}
+
+// The ML-DSA-65 key pair, or null when the runtime has no ML-DSA support
+// (Node.js older than 24.7 / OpenSSL older than 3.5).
+export function loadPqSigningKeyPair(): SigningKeyPair | null {
+  if (pqCached !== undefined) return pqCached;
+
+  const keyPath = pqPrivateKeyPath();
+
+  if (!fs.existsSync(keyPath)) {
+    let generated: crypto.KeyObject;
+    try {
+      generated = generateMlDsaPrivateKey();
+    } catch {
+      console.warn(
+        'ML-DSA-65 is not available in this Node.js runtime (24.7 or later is required). ' +
+        'Tokens will be signed with RS256 only.'
+      );
+      pqCached = null;
+      return pqCached;
+    }
+    // A key that cannot be stored would change on every restart and break
+    // verification of tokens already issued, so a write failure is fatal.
+    fs.mkdirSync(path.dirname(keyPath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      keyPath,
+      generated.export({ type: 'pkcs8', format: 'pem' }),
+      { mode: 0o600 }
+    );
+    console.log('Generated ML-DSA-65 signing key');
+  }
+
+  try { fs.chmodSync(keyPath, 0o600); } catch { /* best effort */ }
+
+  let privateKey: crypto.KeyObject;
+  try {
+    privateKey = crypto.createPrivateKey(fs.readFileSync(keyPath, 'utf-8'));
+  } catch (error) {
+    // A key exists but cannot be used. Tokens may already have been signed
+    // with it, so do not carry on as if it were never there.
+    throw new Error(
+      `Could not load the ML-DSA-65 signing key at ${keyPath}: ${(error as Error).message}. ` +
+      'ML-DSA needs Node.js 24.7 or later.'
+    );
+  }
+  if ((privateKey.asymmetricKeyType as string) !== 'ml-dsa-65') {
+    throw new Error(`${keyPath} is not an ML-DSA-65 private key`);
+  }
+
+  pqCached = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
+  return pqCached;
+}
+
+export function getPqSigningPublicKey(): crypto.KeyObject | null {
+  return loadPqSigningKeyPair()?.publicKey ?? null;
+}
+
 // Test hook.
 export function _resetSigningKeyCache(): void {
   cached = null;
+  pqCached = undefined;
 }

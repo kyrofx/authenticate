@@ -2,6 +2,7 @@ import argon2 from 'argon2';
 import { nanoid } from 'nanoid';
 import { getDb } from '../db/index.js';
 import { config } from '../config.js';
+import { decryptStoredSecret, encrypt } from '../utils/crypto.js';
 import type { User, PublicUser } from '../types/index.js';
 
 const ARGON2_OPTIONS: argon2.Options = {
@@ -150,8 +151,9 @@ export function insertUser(
   db.prepare(`
     INSERT INTO users (
       id, email, email_verified, email_verification_token, email_verification_expires,
-      email_verification_required, password_hash, is_admin, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      email_verification_required, password_hash, is_admin, created_at, updated_at,
+      pq_secured_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     userId,
     normalizeEmail(email),
@@ -162,6 +164,8 @@ export function insertUser(
     passwordHash,
     options.isAdmin ? 1 : 0,
     now,
+    now,
+    // New accounts start out under the post-quantum rollout.
     now
   );
 
@@ -234,6 +238,40 @@ export function setPasswordHash(userId: string, passwordHash: string): void {
       updated_at = ?
     WHERE id = ?
   `).run(passwordHash, now, now, userId);
+}
+
+export function isAccountPqSecured(user: Pick<User, 'pq_secured_at'>): boolean {
+  return user.pq_secured_at !== null && user.pq_secured_at !== undefined;
+}
+
+// Bring an account that predates the post-quantum rollout up to date. Call
+// it in the same transaction that sets a new password and revokes the
+// account's sessions, grants and tokens: together those replace every
+// credential that was issued, or sent over the network, before the rollout.
+//
+// It also rewrites a stored two-factor secret that is still in an older
+// at-rest format (plaintext or the pre-HKDF envelope) into the current
+// AES-256-GCM envelope. Synchronous, so it composes into a transaction.
+export function markAccountPqSecured(userId: string): void {
+  const db = getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const user = db
+    .prepare('SELECT totp_secret FROM users WHERE id = ?')
+    .get(userId) as Pick<User, 'totp_secret'> | undefined;
+  if (!user) return;
+
+  if (user.totp_secret) {
+    try {
+      const secret = decryptStoredSecret(user.totp_secret, 'totp-secret');
+      db.prepare('UPDATE users SET totp_secret = ? WHERE id = ?')
+        .run(encrypt(secret, 'totp-secret'), userId);
+    } catch {
+      // Undecryptable: leave it as it is. Sign-in already refuses it.
+    }
+  }
+
+  db.prepare('UPDATE users SET pq_secured_at = ?, updated_at = ? WHERE id = ?')
+    .run(now, now, userId);
 }
 
 export function recordFailedLogin(user: Pick<User, 'id'>): {

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>">
+<head>
+  <%- include('partials/head') %>
+  <title>Blog - Aegis</title>
+  <meta name="description" content="Notes from Aegis on account security.">
+</head>
+<body>
+  <main class="aegis-blog">
+    <header class="aegis-blog-head">
+      <a href="/blog" aria-label="Aegis blog"><%- include('partials/logo') %></a>
+      <h1 class="kn-h1">Blog</h1>
+      <p class="kn-lead kn-muted">Notes on how Aegis protects accounts.</p>
+    </header>
+
+    <ul class="aegis-blog-list">
+      <% posts.forEach(function(post) { %>
+        <li>
+          <a class="aegis-blog-entry" href="/blog/<%= post.slug %>">
+            <span class="kn-small kn-muted"><%= formatDate(post.published) %></span>
+            <span class="kn-h3"><%= post.title %></span>
+            <span class="kn-muted"><%= post.summary %></span>
+          </a>
+        </li>
+      <% }) %>
+    </ul>
+  </main>
+</body>
+</html>

@@ -6,8 +6,8 @@ import ejs from 'ejs';
 import { config } from '../config.js';
 import { SQLiteAdapter } from './adapter.js';
 import { findClient } from './client-adapter.js';
-import { loadSigningKeyPair } from './keys.js';
-import { getUserById, getUserByEmail, publicAvatarUrl } from '../services/user.service.js';
+import { loadSigningKeyPair, loadPqSigningKeyPair, PQ_SIGNING_ALG } from './keys.js';
+import { getUserById, publicAvatarUrl } from '../services/user.service.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
 import { isPrivateOrLoopbackHost } from '../utils/ip.js';
@@ -123,6 +123,12 @@ function computeJwkThumbprint(jwk: crypto.JsonWebKey): string {
     required.kty = jwk.kty;
     required.x = jwk.x as string;
     required.y = jwk.y as string;
+  } else if ((jwk.kty as string) === 'AKP') {
+    // Algorithm Key Pair (ML-DSA): alg, kty, pub.
+    const akp = jwk as unknown as { alg: string; pub: string };
+    required.alg = akp.alg;
+    required.kty = 'AKP';
+    required.pub = akp.pub;
   } else {
     required.kty = jwk.kty as string;
   }
@@ -140,16 +146,36 @@ async function loadJwksAsync(): Promise<{ keys: crypto.JsonWebKey[] }> {
   // would fail verification on restart because the JWKS would no longer
   // advertise `main-signing-key`. Drop the alias once any RP that had cached
   // the JWKS has rolled their cache (typical TTL: 1 hour).
-  return {
-    keys: [
-      { ...jwk, use: 'sig', alg: 'RS256', kid },
-      { ...jwk, use: 'sig', alg: 'RS256', kid: 'main-signing-key' },
-    ],
-  };
+  const keys: crypto.JsonWebKey[] = [
+    { ...jwk, use: 'sig', alg: 'RS256', kid },
+    { ...jwk, use: 'sig', alg: 'RS256', kid: 'main-signing-key' },
+  ];
+
+  // Post-quantum key (ML-DSA-65), published after the RSA key so RS256 stays
+  // the default for every client that has not opted in.
+  const pq = loadPqSigningKeyPair();
+  if (pq) {
+    const pqJwk = pq.privateKey.export({ format: 'jwk' });
+    keys.push({ ...pqJwk, use: 'sig', alg: PQ_SIGNING_ALG, kid: computeJwkThumbprint(pqJwk) });
+  }
+
+  return { keys };
+}
+
+// Signing algorithms offered for tokens Aegis issues.
+function issuerSigningAlgs(): ('RS256' | 'ES256' | 'ML-DSA-65')[] {
+  return loadPqSigningKeyPair() ? ['RS256', 'ES256', PQ_SIGNING_ALG] : ['RS256', 'ES256'];
 }
 
 export async function createOidcProvider(): Promise<Provider> {
   const jwks = await loadJwksAsync();
+
+  if (config.OIDC_ACCESS_TOKEN_SIGNING_ALG === PQ_SIGNING_ALG && !loadPqSigningKeyPair()) {
+    throw new Error(
+      'OIDC_ACCESS_TOKEN_SIGNING_ALG=ML-DSA-65 needs an ML-DSA signing key, which this Node.js ' +
+      'runtime cannot create. Use Node.js 24.7 or later, or set it back to RS256.'
+    );
+  }
 
   // Remove the native_client_prompt check which forces consent for all native
   // clients. First-party native apps (iOS/watchOS) don't need user consent,
@@ -250,7 +276,7 @@ export async function createOidcProvider(): Promise<Provider> {
       // Server-to-server requests (no Origin header) should always be allowed
       if (!origin) return true;
 
-      const redirectUris: string[] = client.redirectUris || [];
+      const redirectUris: readonly string[] = client.redirectUris || [];
       const allowedOrigins = new Set<string>();
       for (const uri of redirectUris) {
         try { allowedOrigins.add(new URL(uri).origin); } catch {}
@@ -321,15 +347,9 @@ export async function createOidcProvider(): Promise<Provider> {
         enabled: true,
         requirePushedAuthorizationRequests: false,
       },
-      ciba: {
-        enabled: true,
-        deliveryModes: ['poll'],
-        processLoginHint: async (_ctx, loginHint) => {
-          if (!loginHint) return undefined;
-          const user = getUserByEmail(loginHint);
-          return user ? user.id : undefined;
-        },
-      },
+      // CIBA stays off: no authentication device is implemented, so every
+      // backchannel request failed after processLoginHint had already
+      // answered whether the email belongs to an account.
       dPoP: {
         enabled: true,
       },
@@ -367,6 +387,7 @@ export async function createOidcProvider(): Promise<Provider> {
             scope,
             accessTokenTTL: clientTtl(client, 'access_token_ttl') ?? DEFAULT_ACCESS_TOKEN_TTL,
             accessTokenFormat: 'jwt',
+            jwt: { sign: { alg: config.OIDC_ACCESS_TOKEN_SIGNING_ALG } },
           };
         },
       },
@@ -382,10 +403,10 @@ export async function createOidcProvider(): Promise<Provider> {
       // PKCE is required for every authorization_code client. No opt-out — the
       // legacy `require_pkce: false` escape hatch was removed.
       required: (_ctx, client) => {
-        const grantTypes: string[] = client.grantTypes || [];
+        const grantTypes: readonly string[] = client.grantTypes || [];
         return grantTypes.includes('authorization_code');
       },
-      methods: ['S256'],
+      // S256 is the only method oidc-provider 9 supports; `plain` is gone.
     },
 
     rotateRefreshToken: true,
@@ -434,8 +455,11 @@ export async function createOidcProvider(): Promise<Provider> {
         return clientTtl(client, 'refresh_token_ttl') ?? DEFAULT_REFRESH_TOKEN_TTL;
       },
       // A grant must outlive the refresh tokens issued under it.
-      Grant: (_ctx, _grant, client) =>
-        Math.max(DEFAULT_REFRESH_TOKEN_TTL, clientTtl(client, 'refresh_token_ttl') ?? 0),
+      // The provider passes the client as a third argument (as for the other
+      // token types); the published typings omit it.
+      Grant: ((_ctx: unknown, _grant: unknown, client: unknown) =>
+        Math.max(DEFAULT_REFRESH_TOKEN_TTL, clientTtl(client, 'refresh_token_ttl') ?? 0)
+      ) as unknown as number,
       AuthorizationCode: 60,
       IdToken: 60 * 60,
       Interaction: 60 * 60,
@@ -527,26 +551,34 @@ export async function createOidcProvider(): Promise<Provider> {
     },
 
     enabledJWA: {
-      authorizationSigningAlgValues: ['RS256', 'ES256'],
-      idTokenSigningAlgValues: ['RS256', 'ES256'],
-      clientAuthSigningAlgValues: ['RS256', 'ES256'],
+      authorizationSigningAlgValues: issuerSigningAlgs(),
+      idTokenSigningAlgValues: issuerSigningAlgs(),
+      // Clients may authenticate with their own ML-DSA keys (private_key_jwt)
+      // whenever the runtime can verify them.
+      clientAuthSigningAlgValues: issuerSigningAlgs(),
     },
 
     // Defense-in-depth SSRF guard. `oidc-provider` calls this hook before
     // dispatching any outbound request (JWKS fetch, backchannel logout). If
     // a client's URL slipped past the admin schema validator, we still refuse
     // to send the request to a private or loopback host.
-    httpOptions: (url) => {
-      const host = (url.hostname || '').toLowerCase();
+    fetch: async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      const host = url.hostname.toLowerCase();
       if (url.protocol !== 'https:') {
         throw new Error(`oidc-provider outbound request blocked: non-HTTPS scheme (${url.protocol})`);
       }
       if (isPrivateOrLoopbackHost(host)) {
         throw new Error(`oidc-provider outbound request blocked: private/loopback host (${host})`);
       }
-      // Set a short timeout via AbortSignal so a slow target host can't tie
-      // up oidc-provider's request loop.
-      return { signal: AbortSignal.timeout(5000) };
+      // A short timeout so a slow target host can't tie up the request loop,
+      // and no redirects: a redirect could point back at a private host
+      // after the check above has passed.
+      return globalThis.fetch(input, {
+        ...init,
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+      });
     },
   };
 

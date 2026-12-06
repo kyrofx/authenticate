@@ -59,7 +59,7 @@ function requireScope(scope: string) {
         return;
       }
 
-      // Signature (RS256 only), typ at+jwt, iss, aud = issuer, exp/nbf, and the
+      // Signature (RS256 or ML-DSA-65, provider keys only), typ at+jwt, iss, aud = issuer, exp/nbf, and the
       // live state of the client, account, per-client authorization, grant and
       // token-revocation cut-off.
       const verified = await verifyAccessToken(match[1], {

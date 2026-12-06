@@ -320,20 +320,22 @@ describe('resource indicators and the account API (end to end)', () => {
     expect(fourth.body.access_token.split('.')).toHaveLength(1);
 
     // A resource that was not requested at /authorize is refused. The
-    // provider rotates the refresh token before it resolves the resource, so
-    // the token sent with the failed request is spent: using it again is a
-    // replay, which revokes the grant.
+    // provider resolves the resource before it rotates the refresh token, so
+    // the refused request does not spend the token.
     const notGranted = await refresh(fourth.body.refresh_token, 'https://other.test');
     expect(notGranted.status).toBe(400);
     expect(notGranted.body.error).toBe('invalid_target');
     const retry = await refresh(fourth.body.refresh_token, ISSUER);
-    expect(retry.status).toBe(400);
-    expect(retry.body.error).toBe('invalid_grant');
+    expect(retry.status).toBe(200);
+    expect(jose.decodeJwt(retry.body.access_token).aud).toBe(ISSUER);
 
-    // The grant is gone, so older refresh tokens fail too.
+    // Replaying a refresh token that was already rotated revokes the grant.
     const replay = await refresh(first.body.refresh_token, ISSUER);
     expect(replay.status).toBe(400);
     expect(replay.body.error).toBe('invalid_grant');
+    const afterReplay = await refresh(retry.body.refresh_token, ISSUER);
+    expect(afterReplay.status).toBe(400);
+    expect(afterReplay.body.error).toBe('invalid_grant');
   });
 
   it('revokes the grant when a rotated refresh token is replayed', async () => {

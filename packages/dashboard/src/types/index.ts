@@ -27,6 +27,8 @@ export interface AuthUser {
   emailVerified: boolean;
   totpEnabled: boolean;
   isAdmin: boolean;
+  /** False for an account that predates the post-quantum rollout and has not changed its password since. */
+  pqSecured: boolean;
   createdAt: number;
   lastLoginAt: number | null;
   username: string | null;

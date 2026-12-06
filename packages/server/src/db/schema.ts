@@ -397,6 +397,21 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 12,
+    name: 'post_quantum_account_flag',
+    up: (db: Database.Database) => {
+      db.exec(`
+        -- When the account's credentials were last set under the
+        -- post-quantum rollout. NULL for accounts that existed before it:
+        -- their password (and any tokens) date from the RSA-only period and
+        -- the owner is asked to change the password. Set at registration
+        -- for new accounts and on the next password change or reset for
+        -- existing ones.
+        ALTER TABLE users ADD COLUMN pq_secured_at INTEGER;
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -1,7 +1,7 @@
 import * as jose from 'jose';
 import { config } from '../config.js';
 import { SQLiteAdapter, hasActiveGrant } from '../oidc/adapter.js';
-import { getSigningPublicKey } from '../oidc/keys.js';
+import { getSigningPublicKey, getPqSigningPublicKey, PQ_SIGNING_ALG } from '../oidc/keys.js';
 import { getClientByClientId } from './client.service.js';
 import { isUserAuthorizedForClient } from './client-authorization.service.js';
 import { getUserById } from './user.service.js';
@@ -60,10 +60,16 @@ interface TokenFacts {
 
 async function readJwtAccessToken(token: string, audience: string, clockTolerance?: number): Promise<TokenFacts | null> {
   try {
-    const { payload } = await jose.jwtVerify(token, getSigningPublicKey(), {
+    // The header only chooses between the provider's own two keys, and each
+    // key is pinned to its one algorithm: an RS256 token is checked against
+    // the RSA key, an ML-DSA-65 token against the ML-DSA key, nothing else.
+    const alg = jose.decodeProtectedHeader(token).alg;
+    const key = alg === PQ_SIGNING_ALG ? getPqSigningPublicKey() : getSigningPublicKey();
+    if (!key) return null;
+
+    const { payload } = await jose.jwtVerify(token, key, {
       issuer: config.OIDC_ISSUER,
-      // Pin the algorithm explicitly; never trust the header to pick it.
-      algorithms: ['RS256'],
+      algorithms: [alg === PQ_SIGNING_ALG ? PQ_SIGNING_ALG : 'RS256'],
       audience,
       clockTolerance,
       // RFC 9068 access tokens only. ID tokens carry typ "JWT" (or none) and

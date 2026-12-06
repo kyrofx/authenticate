@@ -1,5 +1,6 @@
 import { useState, useRef, useMemo } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { CircleCheck, CircleAlert } from 'lucide-react';
 import {
   Alert,
@@ -17,6 +18,7 @@ import {
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { cn, formatDateTime, getErrorMessage } from '@/lib/utils';
+import { PqUpgradeNotice } from '@/components/PqUpgradeNotice';
 
 const LOCALE_OPTIONS = [
   { value: 'en-US', label: 'English (US)' },
@@ -158,6 +160,14 @@ export function PortalPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Profile" />
+
+      <PqUpgradeNotice
+        action={
+          <Link to="/security" className="type-link-quiet whitespace-nowrap">
+            Go to Security
+          </Link>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-4">
         <Avatar src={user?.avatarUrl} name={user?.email} size="xl" />

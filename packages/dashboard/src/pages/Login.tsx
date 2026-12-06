@@ -37,6 +37,7 @@ export function LoginPage() {
 
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
   const turnstileRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const scriptLoadedRef = useRef(false);
@@ -51,13 +52,12 @@ export function LoginPage() {
     }).catch(() => {});
   }, []);
 
+  // The captcha guards the password step only. The code step is authorised by
+  // the challenge the server returned, so the widget is mounted while the
+  // password form is shown and removed for the code step.
   const renderWidget = useCallback(() => {
     if (!turnstileRef.current || !turnstileSiteKey || !window.turnstile) return;
-    if (widgetIdRef.current) {
-      window.turnstile.remove(widgetIdRef.current);
-      // The old widget's token dies with it (e.g. after a theme switch).
-      setTurnstileToken(null);
-    }
+    if (widgetIdRef.current) return;
     widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
       sitekey: turnstileSiteKey,
       theme,
@@ -67,36 +67,47 @@ export function LoginPage() {
     });
   }, [turnstileSiteKey, theme]);
 
+  // The script's onload must call the latest renderWidget, not the one that
+  // existed when the script tag was created.
+  const renderWidgetRef = useRef(renderWidget);
+  renderWidgetRef.current = renderWidget;
+
   useEffect(() => {
-    if (!turnstileSiteKey) return;
+    if (!turnstileSiteKey || requiresTwoFactor) return;
 
     if (window.turnstile) {
       renderWidget();
-      return;
+    } else if (!scriptLoadedRef.current) {
+      scriptLoadedRef.current = true;
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true;
+      script.onload = () => renderWidgetRef.current();
+      document.head.appendChild(script);
     }
 
-    if (scriptLoadedRef.current) return;
-    scriptLoadedRef.current = true;
-
-    const script = document.createElement('script');
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.async = true;
-    script.onload = () => renderWidget();
-    document.head.appendChild(script);
-
     return () => {
+      // A removed widget's token dies with it (theme switch, code step).
       if (widgetIdRef.current && window.turnstile) {
         window.turnstile.remove(widgetIdRef.current);
-        widgetIdRef.current = null;
       }
+      widgetIdRef.current = null;
+      setTurnstileToken(null);
     };
-  }, [turnstileSiteKey, renderWidget]);
+  }, [turnstileSiteKey, requiresTwoFactor, renderWidget]);
+
+  const restartSignIn = () => {
+    setRequiresTwoFactor(false);
+    setTwoFactorToken(null);
+    setTotpCode('');
+    setUseRecoveryCode(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    if (turnstileSiteKey && !turnstileToken) {
+    if (!requiresTwoFactor && turnstileSiteKey && !turnstileToken) {
       setError('Complete the captcha verification, then sign in.');
       return;
     }
@@ -107,11 +118,13 @@ export function LoginPage() {
       const result = await login(
         email,
         password,
-        requiresTwoFactor ? totpCode : undefined,
-        turnstileToken || undefined,
+        requiresTwoFactor
+          ? { totpCode, twoFactorToken: twoFactorToken || undefined }
+          : { turnstileToken: turnstileToken || undefined },
       );
 
       if (result.requiresTwoFactor) {
+        setTwoFactorToken(result.twoFactorToken || null);
         setRequiresTwoFactor(true);
         setIsLoading(false);
         return;
@@ -119,23 +132,35 @@ export function LoginPage() {
 
       navigate('/');
     } catch (err) {
+      let restart = false;
       if (err instanceof ApiError) {
-        const data = err.data as { error?: string } | undefined;
+        const data = err.data as { error?: string; code?: string } | undefined;
         setError(data?.error || 'Sign-in failed. Check your email and password and try again.');
+        restart = data?.code === 'two_factor_restart';
       } else {
         setError('Sign-in failed. Check your connection and try again.');
       }
       setIsLoading(false);
+
+      if (requiresTwoFactor && restart) {
+        // The challenge is spent: back to the password step, where the
+        // captcha widget is mounted again.
+        restartSignIn();
+        window.setTimeout(() => passwordRef.current?.focus(), 0);
+        return;
+      }
 
       // After an error the email stays filled and focus moves to the password;
       // on the code step the field is cleared and focused.
       if (requiresTwoFactor) {
         setTotpCode('');
         window.setTimeout(() => codeRef.current?.focus(), 0);
-      } else {
-        window.setTimeout(() => passwordRef.current?.focus(), 0);
+        return;
       }
 
+      window.setTimeout(() => passwordRef.current?.focus(), 0);
+
+      // The token sent with a failed password attempt is spent.
       if (widgetIdRef.current && window.turnstile) {
         window.turnstile.reset(widgetIdRef.current);
         setTurnstileToken(null);
@@ -239,7 +264,7 @@ export function LoginPage() {
               />
             )}
 
-            {turnstileSiteKey && (
+            {turnstileSiteKey && !requiresTwoFactor && (
               <div className="flex min-h-[65px] justify-center">
                 <div ref={turnstileRef} />
               </div>
@@ -274,9 +299,7 @@ export function LoginPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setRequiresTwoFactor(false);
-                    setTotpCode('');
-                    setUseRecoveryCode(false);
+                    restartSignIn();
                     setError('');
                   }}
                   className="type-link-quiet justify-self-start"

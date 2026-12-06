@@ -8,6 +8,8 @@ import {
   hashPassword,
   insertUser,
   setPasswordHash,
+  markAccountPqSecured,
+  isAccountPqSecured,
   getUserByEmail,
   getUserByVerificationToken,
   verifyPassword,
@@ -69,6 +71,13 @@ import { authRateLimit, emailRateLimit, strictRateLimit } from '../middleware/ra
 import { getClientIp, getUserAgent } from '../utils/request.js';
 import { config } from '../config.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
+import { verifyTurnstileToken } from '../services/turnstile.service.js';
+import {
+  issueTwoFactorChallenge,
+  isTwoFactorChallengeValid,
+  recordTwoFactorChallengeFailure,
+  consumeTwoFactorChallenge,
+} from '../services/two-factor-challenge.service.js';
 import { revokeAllUserOidcGrants } from '../oidc/adapter.js';
 import { passwordSchema } from '../utils/password.js';
 import { getDb } from '../db/index.js';
@@ -138,6 +147,9 @@ const loginSchema = z.object({
   password: passwordInputField,
   totpCode: totpCodeField.optional(),
   turnstileToken: turnstileTokenField.optional(),
+  // Returned by the password step when a second factor is required; sent
+  // back with the code so the captcha is not asked for (or verified) twice.
+  twoFactorToken: z.string().max(128).optional(),
 });
 
 const passwordResetRequestSchema = z.object({
@@ -414,31 +426,30 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
     const ipAddress = getClientIp(req);
     const userAgent = getUserAgent(req);
 
+    // A code-step request carries the challenge issued by the password step
+    // instead of a captcha token. Turnstile tokens are single-use, so the one
+    // from the password step cannot be verified again here.
+    const challengeUser = data.twoFactorToken ? getUserByEmail(data.email) : null;
+    const hasChallenge = Boolean(
+      data.twoFactorToken && challengeUser &&
+      isTwoFactorChallengeValid(data.twoFactorToken, challengeUser.id)
+    );
+    if (data.twoFactorToken && !hasChallenge) {
+      res.status(401).json({
+        error: 'Your sign-in session expired. Sign in again.',
+        code: 'two_factor_restart',
+      });
+      return;
+    }
+
     // Validate Cloudflare Turnstile if configured
     const turnstile = getTurnstileSettings();
-    if (turnstile.enabled) {
+    if (turnstile.enabled && !hasChallenge) {
       if (!data.turnstileToken) {
         res.status(400).json({ error: 'Complete the captcha check, then sign in again.' });
         return;
       }
-      try {
-        const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            secret: turnstile.secretKey,
-            response: data.turnstileToken,
-            remoteip: ipAddress || '',
-          }),
-        });
-        const verifyData = await verifyRes.json() as { success: boolean; 'error-codes'?: string[] };
-        if (!verifyData.success) {
-          console.error('Turnstile verification failed:', JSON.stringify(verifyData));
-          res.status(400).json({ error: 'The captcha check failed. Try again.' });
-          return;
-        }
-      } catch (err) {
-        console.error('Turnstile verification error:', err);
+      if (!(await verifyTurnstileToken(data.turnstileToken, ipAddress))) {
         res.status(400).json({ error: 'The captcha check failed. Try again.' });
         return;
       }
@@ -540,7 +551,10 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
 
     if (user.totp_enabled && user.totp_secret) {
       if (!data.totpCode) {
-        res.status(200).json({ requiresTwoFactor: true });
+        res.status(200).json({
+          requiresTwoFactor: true,
+          twoFactorToken: hasChallenge ? data.twoFactorToken : issueTwoFactorChallenge(user.id),
+        });
         return;
       }
 
@@ -579,10 +593,28 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
           });
         }
 
+        // The challenge allows a bounded number of wrong codes. Once it is
+        // used up (or the account locked) the password step, captcha
+        // included, has to be repeated.
+        const canRetry = hasChallenge && !lockout.isLocked &&
+          recordTwoFactorChallengeFailure(data.twoFactorToken!);
+        if (hasChallenge && !canRetry) {
+          consumeTwoFactorChallenge(data.twoFactorToken!);
+          res.status(401).json({
+            error: lockout.isLocked
+              ? 'Account locked. Try again later.'
+              : 'Too many invalid codes. Sign in again.',
+            code: 'two_factor_restart',
+          });
+          return;
+        }
+
         res.status(401).json({ error: 'That code is not valid. Enter the current code from your app.' });
         return;
       }
     }
+
+    if (data.twoFactorToken) consumeTwoFactorChallenge(data.twoFactorToken);
 
     const { token } = createSession(user.id, {
       ipAddress: ipAddress || undefined,
@@ -615,6 +647,7 @@ router.post('/login', authRateLimit, emailRateLimit, async (req: Request, res: R
         emailVerified: Boolean(user.email_verified),
         totpEnabled: Boolean(user.totp_enabled),
         isAdmin: Boolean(user.is_admin),
+        pqSecured: isAccountPqSecured(user),
       },
     });
   } catch (error) {
@@ -702,6 +735,7 @@ router.post('/password-reset', strictRateLimit, async (req: Request, res: Respon
         return null;
       }
       setPasswordHash(result.user.id, passwordHash);
+      markAccountPqSecured(result.user.id);
       invalidateAllUserSessions(result.user.id);
       // Recovering the account must also cut off whoever prompted the
       // recovery: revoke delegated OIDC grants, refresh tokens and sessions,
@@ -752,6 +786,7 @@ router.post('/password/change', authMiddleware, async (req: Request, res: Respon
     // user evicts someone who obtained their old credentials or tokens.
     const grantsRevoked = getDb().transaction(() => {
       setPasswordHash(user.id, passwordHash);
+      markAccountPqSecured(user.id);
       invalidateOtherSessions(user.id, req.session!.id);
       return revokeAllUserOidcGrants(user.id);
     })();
@@ -785,6 +820,9 @@ router.get('/me', authMiddleware, (req: Request, res: Response) => {
     emailVerified: Boolean(user.email_verified),
     totpEnabled: Boolean(user.totp_enabled),
     isAdmin: Boolean(user.is_admin),
+    // False for an account that predates the post-quantum rollout and has
+    // not changed its password since; the dashboard asks the owner to.
+    pqSecured: isAccountPqSecured(user),
     createdAt: user.created_at,
     lastLoginAt: user.last_login_at,
     username: user.username || null,

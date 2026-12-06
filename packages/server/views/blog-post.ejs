@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="<%= locals.theme === 'light' ? 'light' : 'dark' %>">
+<head>
+  <%- include('partials/head') %>
+  <title><%= post.title %> - Aegis</title>
+  <meta name="description" content="<%= post.summary %>">
+</head>
+<body>
+  <main class="aegis-blog">
+    <header class="aegis-blog-head">
+      <a href="/blog" aria-label="Aegis blog"><%- include('partials/logo') %></a>
+      <a class="kn-btn-link" href="/blog">All posts</a>
+    </header>
+
+    <article class="aegis-post">
+      <header class="aegis-post-head">
+        <p class="kn-small kn-muted"><%= formatDate(post.published) %></p>
+        <h1 class="kn-h1"><%= post.title %></h1>
+        <p class="kn-lead kn-muted"><%= post.summary %></p>
+      </header>
+
+      <% post.sections.forEach(function(section) { %>
+        <section>
+          <h2 class="kn-h2"><%= section.heading %></h2>
+          <% section.blocks.forEach(function(block) { %>
+            <% if (block.type === 'p') { %>
+              <p><%= block.text %></p>
+            <% } else if (block.type === 'list') { %>
+              <ul>
+                <% block.items.forEach(function(item) { %><li><%= item %></li><% }) %>
+              </ul>
+            <% } else if (block.type === 'steps') { %>
+              <ol>
+                <% block.items.forEach(function(item) { %><li><%= item %></li><% }) %>
+              </ol>
+            <% } else if (block.type === 'note') { %>
+              <div class="kn-alert kn-alert-info" role="note">
+                <%- include('partials/icon', { name: 'info' }) %>
+                <span><%= block.text %></span>
+              </div>
+            <% } %>
+          <% }) %>
+        </section>
+      <% }) %>
+
+      <% if (post.action) { %>
+        <div>
+          <a class="kn-btn kn-btn-primary" href="<%= post.action.href %>"><%= post.action.label %></a>
+        </div>
+      <% } %>
+    </article>
+
+    <% if (others.length) { %>
+      <footer class="aegis-blog-foot">
+        <hr class="kn-rule">
+        <p class="kn-small kn-muted">More from the blog</p>
+        <% others.forEach(function(other) { %>
+          <a class="kn-link" href="/blog/<%= other.slug %>"><%= other.title %></a>
+        <% }) %>
+      </footer>
+    <% } %>
+  </main>
+</body>
+</html>

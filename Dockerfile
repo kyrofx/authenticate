@@ -1,5 +1,9 @@
+# Node.js 24 is required: oidc-provider 9 dropped Node 20, ML-DSA (post-quantum
+# signatures) needs 24.7+, and its OpenSSL 3.5 negotiates the hybrid
+# X25519MLKEM768 key exchange on outbound TLS (Turnstile, email, JWKS fetches).
+
 # Build stage for dashboard
-FROM node:20-alpine AS dashboard-builder
+FROM node:24-alpine AS dashboard-builder
 
 WORKDIR /app
 
@@ -14,7 +18,7 @@ RUN npm run build --workspace=packages/dashboard
 
 
 # Build stage for server
-FROM node:20-alpine AS server-builder
+FROM node:24-alpine AS server-builder
 
 WORKDIR /app
 
@@ -29,7 +33,7 @@ RUN npm run build --workspace=packages/server
 
 
 # Production stage
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 
 WORKDIR /app
 

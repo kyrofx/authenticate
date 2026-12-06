@@ -3,7 +3,7 @@ import * as jose from 'jose';
 import { nanoid } from 'nanoid';
 import { setupTestDb, teardownTestDb, getTestDb } from '../../__tests__/helpers.js';
 import { config } from '../../config.js';
-import { loadSigningKeyPair } from '../../oidc/keys.js';
+import { loadSigningKeyPair, loadPqSigningKeyPair } from '../../oidc/keys.js';
 import { SQLiteAdapter, revokeAllUserOidcGrants, revokeUserOidcGrantsForClient } from '../../oidc/adapter.js';
 import { isAccountAllowedForClient } from '../../oidc/provider.js';
 import { createUser, disableUser } from '../user.service.js';
@@ -67,6 +67,33 @@ describe('verifyAccessToken', () => {
     await seedGrant();
     const verified = await verifyAccessToken(await signJwt(accessClaims()), { clientId: client.client_id });
     expect(verified).toMatchObject({ sub: user.id, clientId: client.client_id, scope: 'openid profile' });
+  });
+
+  it('accepts ML-DSA-65 access tokens and pins each algorithm to its own key', async () => {
+    const pq = loadPqSigningKeyPair();
+    // ML-DSA needs Node.js 24.7+; older runtimes only offer RS256.
+    if (!pq) return;
+    await seedGrant();
+
+    const pqToken = await new jose.SignJWT(accessClaims())
+      .setProtectedHeader({ alg: 'ML-DSA-65', typ: 'at+jwt' })
+      .sign(pq.privateKey);
+    expect(await verifyAccessToken(pqToken, { clientId: client.client_id }))
+      .toMatchObject({ sub: user.id, clientId: client.client_id });
+
+    // Signed by an ML-DSA key that is not the provider's.
+    const { generateKeyPair } = await import('jose');
+    const foreign = await generateKeyPair('ML-DSA-65');
+    const forged = await new jose.SignJWT(accessClaims())
+      .setProtectedHeader({ alg: 'ML-DSA-65', typ: 'at+jwt' })
+      .sign(foreign.privateKey);
+    expect(await verifyAccessToken(forged)).toBeNull();
+
+    // A header naming an algorithm outside the two the provider signs with.
+    const hmac = await new jose.SignJWT(accessClaims())
+      .setProtectedHeader({ alg: 'HS256', typ: 'at+jwt' })
+      .sign(new TextEncoder().encode('0123456789abcdef0123456789abcdef'));
+    expect(await verifyAccessToken(hmac)).toBeNull();
   });
 
   it('rejects ID tokens and untyped JWTs signed by the same key', async () => {

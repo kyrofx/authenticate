@@ -9,11 +9,14 @@ fi
 
 # Ensure keys subdirectory exists
 mkdir -p /app/data/keys
+# The server (running as nodejs) creates its ML-DSA signing key in here.
+chown nodejs:nodejs /app/data/keys
+chmod 700 /app/data/keys
 
 # Auto-generate JWT keys if missing
 if [ ! -f /app/data/keys/private.pem ]; then
   echo "Generating JWT key pair..."
-  openssl genrsa -out /app/data/keys/private.pem 2048
+  openssl genrsa -out /app/data/keys/private.pem 3072
   openssl rsa -in /app/data/keys/private.pem -pubout -out /app/data/keys/public.pem
   chown nodejs:nodejs /app/data/keys/private.pem /app/data/keys/public.pem
   echo "JWT keys generated."

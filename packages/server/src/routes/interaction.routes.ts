@@ -19,6 +19,7 @@ import { getClientIp, getUserAgent } from '../utils/request.js';
 import { getClientByClientId } from '../services/client.service.js';
 import { isUserAuthorizedForClient } from '../services/client-authorization.service.js';
 import { getTurnstileSettings } from '../services/app-settings.service.js';
+import { verifyTurnstileToken } from '../services/turnstile.service.js';
 import { addFormActionSource, formActionSourceFor } from '../utils/csp.js';
 import { authRateLimit, emailRateLimit } from '../middleware/rate-limit.middleware.js';
 
@@ -288,7 +289,11 @@ export function createInteractionRoutes(provider: Provider): Router {
           clientName: client?.name || 'Application',
           clientLogo: client?.logo_uri,
           loginBackground: client?.login_background_uri || null,
-          turnstileSiteKey: turnstile.enabled && !isNativeClient ? turnstile.siteKey : null,
+          // The captcha belongs to the password step only. The code step is
+          // authorised by the server-side password-verified marker, so
+          // rendering the widget there would just run a second challenge.
+          turnstileSiteKey:
+            turnstile.enabled && !isNativeClient && !requiresTwoFactor ? turnstile.siteKey : null,
           error,
           email: displayEmail,
           requiresTwoFactor,
@@ -397,24 +402,7 @@ export function createInteractionRoutes(provider: Provider): Router {
           renderLogin(400, 'Complete the captcha check, then sign in again.', false, email);
           return;
         }
-        try {
-          const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              secret: turnstile.secretKey,
-              response: turnstileToken,
-              remoteip: ipAddress || '',
-            }),
-          });
-          const verifyData = await verifyRes.json() as { success: boolean; 'error-codes'?: string[] };
-          if (!verifyData.success) {
-            console.error('Turnstile verification failed:', JSON.stringify(verifyData));
-            renderLogin(400, 'The captcha check failed. Try again.', false, email);
-            return;
-          }
-        } catch (err) {
-          console.error('Turnstile verification error:', err);
+        if (!(await verifyTurnstileToken(turnstileToken, ipAddress))) {
           renderLogin(400, 'The captcha check failed. Try again.', false, email);
           return;
         }

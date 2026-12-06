@@ -122,6 +122,10 @@
           </div>
 
           <button class="kn-btn kn-btn-primary kn-btn-block" type="submit" id="submitBtn">Create account</button>
+          <p class="aegis-pq-note">
+            <%- include('partials/icon', { name: 'shield-check' }) %>
+            <span>Your account will be protected by post-quantum cryptography automatically. <a href="<%= pqDefaultPostUrl %>" target="_blank" rel="noopener">How this works</a></span>
+          </p>
         </form>
 
         <div id="backRow">

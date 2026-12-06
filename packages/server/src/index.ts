@@ -3,6 +3,9 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import crypto from 'crypto';
+import fs from 'fs';
+import http from 'http';
+import https from 'https';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import cron from 'node-cron';
@@ -11,6 +14,8 @@ import { config } from './config.js';
 import { initDb } from './db/index.js';
 import { runMigrations } from './db/schema.js';
 import { createOidcProvider } from './oidc/provider.js';
+import { applyOutboundKeyExchange, describeKeyExchange, keyExchangeGroups } from './utils/pq-tls.js';
+import { listBlogPosts, getBlogPost, formatBlogDate, PQ_DEFAULT_POST_SLUG } from './blog/posts.js';
 import { cleanupExpiredPayloads } from './oidc/adapter.js';
 import { cleanupExpiredSessions } from './services/session.service.js';
 import { cleanupExpiredTokens } from './services/password-reset.service.js';
@@ -33,6 +38,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function main() {
   console.log('Starting Aegis server...');
+
+  // Before anything opens a connection: sockets keep the settings they were
+  // created with.
+  console.log(describeKeyExchange(applyOutboundKeyExchange(config.TLS_KEY_EXCHANGE)));
 
   const db = initDb(config.DATABASE_PATH);
   runMigrations(db);
@@ -125,6 +134,17 @@ async function main() {
       referrerPolicy: { policy: 'no-referrer' },
     })
   );
+
+  // No page served here uses a device capability; deny them outright so an
+  // injected script or embedded frame cannot ask for one.
+  app.use((_req, res, next) => {
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), ' +
+      'display-capture=(), browsing-topics=()'
+    );
+    next();
+  });
 
   // Account API for OAuth clients. It authenticates with bearer tokens only,
   // so it is mounted ahead of the credentialed CORS middleware and the cookie
@@ -291,6 +311,33 @@ async function main() {
     });
   });
 
+  // Linked from the registration page's post-quantum note.
+  app.locals.pqDefaultPostUrl = `/blog/${PQ_DEFAULT_POST_SLUG}`;
+
+  // Blog: short public posts explaining how accounts are protected.
+  app.get('/blog', (_req, res) => {
+    res.render('blog-index', { posts: listBlogPosts(), formatDate: formatBlogDate });
+  });
+
+  app.get('/blog/:slug', (req, res) => {
+    const post = getBlogPost(req.params.slug);
+    if (!post) {
+      res.status(404).render('error', {
+        statusCode: 404,
+        title: 'Post not found',
+        message: 'There is no blog post at this address.',
+        detail: 'See all posts at /blog.',
+        retryUrl: null,
+      });
+      return;
+    }
+    res.render('blog-post', {
+      post,
+      others: listBlogPosts().filter((other) => other.slug !== post.slug),
+      formatDate: formatBlogDate,
+    });
+  });
+
   // Handle email verification links directly
   app.get('/verify-email', (req, res) => {
     const token = req.query.token as string;
@@ -380,9 +427,26 @@ async function main() {
     });
   });
 
-  const server = app.listen(config.PORT, config.HOST, () => {
-    console.log(`Server running at http://${config.HOST}:${config.PORT}`);
-    console.log(`OIDC discovery: http://${config.HOST}:${config.PORT}/.well-known/openid-configuration`);
+  // Plain HTTP behind a TLS-terminating proxy by default. With a certificate
+  // configured the server terminates TLS itself: TLS 1.3 only, with the
+  // hybrid post-quantum group first.
+  const tlsEnabled = Boolean(config.TLS_CERT_PATH && config.TLS_KEY_PATH);
+  const scheme = tlsEnabled ? 'https' : 'http';
+  const httpServer = tlsEnabled
+    ? https.createServer(
+        {
+          cert: fs.readFileSync(config.resolvePath(config.TLS_CERT_PATH!)),
+          key: fs.readFileSync(config.resolvePath(config.TLS_KEY_PATH!)),
+          minVersion: 'TLSv1.3',
+          ecdhCurve: keyExchangeGroups(config.TLS_KEY_EXCHANGE),
+        },
+        app
+      )
+    : http.createServer(app);
+
+  const server = httpServer.listen(config.PORT, config.HOST, () => {
+    console.log(`Server running at ${scheme}://${config.HOST}:${config.PORT}`);
+    console.log(`OIDC discovery: ${scheme}://${config.HOST}:${config.PORT}/.well-known/openid-configuration`);
     if (config.INSECURE_COOKIES) {
       console.log('INSECURE_COOKIES is enabled — cookies will not use the Secure flag');
     }

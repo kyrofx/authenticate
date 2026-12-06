@@ -260,6 +260,9 @@ const updateClientSchema = z.object({
   tokenEndpointAuthMethod: z.enum(VALID_AUTH_METHODS).optional(),
   isFirstParty: z.boolean().optional(),
   isDisabled: z.boolean().optional(),
+  // ML-DSA-65 is the post-quantum option; the client must be able to verify
+  // it. Ignored (RS256 is used) on runtimes without ML-DSA support.
+  idTokenSignedResponseAlg: z.enum(['RS256', 'ML-DSA-65']).optional(),
   applicationType: z.enum(['web', 'native']).optional(),
   accessTokenTtl: z.number().int().min(60).max(86400).nullable().optional(),
   refreshTokenTtl: z.number().int().min(3600).max(31536000).nullable().optional(),

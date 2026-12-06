@@ -172,6 +172,7 @@ export function updateClient(
     isDisabled: boolean;
     loginBackgroundUri: string | null;
     applicationType: string;
+    idTokenSignedResponseAlg: string;
     accessTokenTtl: number | null;
     refreshTokenTtl: number | null;
     jwksUri: string | null;
@@ -239,6 +240,10 @@ export function updateClient(
   if (updates.applicationType !== undefined) {
     fields.push('application_type = ?');
     values.push(updates.applicationType);
+  }
+  if (updates.idTokenSignedResponseAlg !== undefined) {
+    fields.push('id_token_signed_response_alg = ?');
+    values.push(updates.idTokenSignedResponseAlg);
   }
   if (updates.accessTokenTtl !== undefined) {
     fields.push('access_token_ttl = ?');

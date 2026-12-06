@@ -34,6 +34,9 @@ export interface User {
   email_verification_required: number;
   // OAuth tokens issued at or before this timestamp are treated as revoked.
   tokens_revoked_at: number | null;
+  // When the credentials were last set under the post-quantum rollout; null
+  // for an account that predates it and has not changed its password since.
+  pq_secured_at: number | null;
 }
 
 export interface OAuthClient {

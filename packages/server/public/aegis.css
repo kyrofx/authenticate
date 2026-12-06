@@ -98,3 +98,29 @@ img.kn-auth-logo { max-width: 100%; object-fit: contain; object-position: left c
 /* A provider form with no visible field (sign-out, device confirm) is only
    hidden inputs; do not let its wrapper take a grid row. */
 .aegis-provider-form:not(:has(input[type="text"])) { display: none; }
+
+/* Blog (/blog): a single reading column. */
+.aegis-blog { display: grid; gap: var(--space-8); width: 100%; max-width: 680px; margin: 0 auto; padding: var(--space-8) var(--space-4) calc(var(--space-8) * 2); }
+.aegis-blog-head { display: grid; gap: var(--space-3); justify-items: start; }
+.aegis-blog-head p { margin: 0; }
+.aegis-blog-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.aegis-blog-list > li { border-bottom: var(--stroke) solid var(--border); }
+.aegis-blog-list > li:first-child { border-top: var(--stroke) solid var(--border); }
+.aegis-blog-entry { display: grid; gap: var(--space-1); padding: var(--space-4) 0; color: inherit; text-decoration: none; }
+.aegis-blog-entry:hover .kn-h3 { text-decoration: underline; text-underline-offset: 3px; }
+.aegis-post { display: grid; gap: var(--space-8); }
+.aegis-post-head { display: grid; gap: var(--space-3); padding-bottom: var(--space-6); border-bottom: var(--stroke-strong) solid var(--text); }
+.aegis-post-head p { margin: 0; }
+.aegis-post section { display: grid; gap: var(--space-3); }
+.aegis-post p, .aegis-post li { font: 400 16px/26px var(--font-sans); margin: 0; }
+.aegis-post ul, .aegis-post ol { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-6); }
+.aegis-post .kn-alert span { font: 400 14px/20px var(--font-sans); }
+.aegis-blog-foot { display: grid; gap: var(--space-3); justify-items: start; }
+@media (max-width: 480px) {
+  .aegis-blog .kn-h1 { font-size: 30px; line-height: 34px; }
+}
+
+/* Security note under the registration form. */
+.aegis-pq-note { display: flex; align-items: flex-start; gap: var(--space-2); font: 400 13px/18px var(--font-sans); color: var(--text-muted); }
+.aegis-pq-note > .kn-icon { flex: none; margin-top: 1px; color: var(--success); }
+.aegis-pq-note a { color: var(--text); text-underline-offset: 3px; }

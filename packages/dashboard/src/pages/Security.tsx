@@ -18,6 +18,7 @@ import {
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { getErrorMessage } from '@/lib/utils';
+import { PqUpgradeNotice } from '@/components/PqUpgradeNotice';
 
 export function SecurityPage() {
   const { user, checkAuth } = useAuthStore();
@@ -43,7 +44,13 @@ export function SecurityPage() {
       setNewPassword('');
       setConfirmPassword('');
       setError('');
-      toast.success('Password changed.');
+      toast.success(
+        user?.pqSecured === false
+          ? 'Password changed. This account now has post-quantum protection.'
+          : 'Password changed.'
+      );
+      // Refresh the profile so the upgrade notice goes away.
+      checkAuth().catch(() => {});
     },
     onError: (err) => {
       setError(getErrorMessage(err, 'Failed to change password'));
@@ -106,6 +113,21 @@ export function SecurityPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Security" />
+
+      <PqUpgradeNotice
+        action={
+          <Button
+            size="sm"
+            onClick={() => {
+              setError('');
+              setConfirmError('');
+              setShowPasswordModal(true);
+            }}
+          >
+            Change password
+          </Button>
+        }
+      />
 
       <div>
         <Section title="Password" description="Change your account password">

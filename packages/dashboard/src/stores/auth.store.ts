@@ -7,7 +7,11 @@ interface AuthState {
   isLoading: boolean;
   isAuthenticated: boolean;
 
-  login: (email: string, password: string, totpCode?: string, turnstileToken?: string) => Promise<{ requiresTwoFactor?: boolean }>;
+  login: (
+    email: string,
+    password: string,
+    options?: { totpCode?: string; turnstileToken?: string; twoFactorToken?: string }
+  ) => Promise<{ requiresTwoFactor?: boolean; twoFactorToken?: string }>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
 }
@@ -17,11 +21,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isLoading: true,
   isAuthenticated: false,
 
-  login: async (email, password, totpCode, turnstileToken) => {
-    const result = await api.auth.login(email, password, totpCode, turnstileToken);
+  login: async (email, password, options) => {
+    const result = await api.auth.login(email, password, options);
 
     if ('requiresTwoFactor' in result) {
-      return { requiresTwoFactor: true };
+      return { requiresTwoFactor: true, twoFactorToken: result.twoFactorToken };
     }
 
     set({ user: result.user, isAuthenticated: true });
