@@ -25,7 +25,12 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY packages/server/package.json ./packages/server/
 
-RUN npm ci --workspace=packages/server
+# better-sqlite3 ships prebuilt binaries and needs no compile step, but npm
+# sees its binding.gyp and runs `node-gyp rebuild`, which fails without
+# Python and a compiler. Skip install scripts, then run only argon2's, which
+# picks its bundled prebuilt binary.
+RUN npm ci --workspace=packages/server --ignore-scripts && \
+    npm rebuild argon2
 
 COPY packages/server ./packages/server
 
@@ -47,7 +52,9 @@ COPY packages/server/package.json ./packages/server/
 
 ENV NODE_ENV=production
 
-RUN npm ci --workspace=packages/server --omit=dev
+# See the server build stage: no install scripts except argon2's.
+RUN npm ci --workspace=packages/server --omit=dev --ignore-scripts && \
+    npm rebuild argon2
 
 COPY --from=server-builder /app/packages/server/dist ./packages/server/dist
 COPY --from=server-builder /app/packages/server/views ./packages/server/views
